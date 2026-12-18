@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env*
+*.zip
+stack.json
+*.log
+.aws/
+.DS_Store
