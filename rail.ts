@@ -36,8 +36,9 @@ export function assess(t:Trip){
  const arrival=first.end+(scheduled?0:t.delay), departure=next.start+(scheduled?0:t.hold)
  const need=t.walk+3,gap=departure-arrival,margin=gap-need
  const state=cancel?'Cancelled':stale?'Uncertain':risk(margin)
- const alternatives=outgoing.filter(x=>x.from===next.from&&x.to===next.to&&x.id!==next.id&&x.start>next.start)
+ const alternatives=outgoing.filter(x=>x.from===next.from&&x.to===next.to&&x.id!==next.id&&x.start>next.start&&x.start-first.end<=360)
  .map(x=>({...x,wait:x.start-arrival,spare:x.start-arrival-need})).filter(x=>x.spare>=5)
  .sort((x,y)=>Number(y.spare>=30)-Number(x.spare>=30)||Number(y.spare>=10)-Number(x.spare>=10)||x.end-y.end||x.wait-y.wait)
  return {first,next,arrival,departure,need,gap,margin,state,stale,cancel,scheduled,alternatives}
 }
+

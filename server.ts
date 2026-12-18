@@ -66,10 +66,11 @@ export async function api(path:string,method:string,token:string,body:string){
 declare const FILES:Record<string,string>
 export async function handler(event:any){
  if(event.source==='aws.events')return monitor()
- const path=event.rawPath,method=event.requestContext.http.method
+ const path=event.rawPath??event.path,method=event.requestContext.http?.method??event.httpMethod
  if(method==='GET'&&Object.hasOwn(FILES,path)){
  return {statusCode:200,isBase64Encoded:true,body:FILES[path],headers:{'content-type':path==='/'?'text/html; charset=utf-8':path.endsWith('.css')?'text/css':'text/javascript','x-content-type-options':'nosniff','cache-control':path==='/'?'no-store':'public,max-age=86400'}}
  }
- return api(path,method,event.headers?.authorization?.replace(/^Bearer /,'')||'',event.body||'')
+ return api(path,method,(event.headers?.authorization??event.headers?.Authorization)?.replace(/^Bearer /,'')||'',event.body||'')
 }
+
 
