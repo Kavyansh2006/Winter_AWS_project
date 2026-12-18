@@ -1,11 +1,11 @@
 {
   "name": "fogroute",
   "version": "1.0.0",
-  "description": "",
+  "description": "Winter rail connection simulator with journey risk and alternative trains",
   "scripts": {
     "test": "node --test tests.mjs",
     "dev": "vite",
-    "build": "tsc && vite build && node package.mjs"
+    "build": "tsc && vite build && node package.mjs && node bundle.mjs"
   },
   "repository": {
     "type": "git",
@@ -31,5 +31,11 @@
     "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

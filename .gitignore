@@ -6,3 +6,4 @@ stack.json
 *.log
 .aws/
 .DS_Store
+FogRoute.html
