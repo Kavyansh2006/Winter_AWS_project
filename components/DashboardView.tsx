@@ -1,12 +1,15 @@
 import {
   ArrowRight,
+  ArrowRightLeft,
   Bell,
   Bookmark,
   CalendarDays,
+  Check,
   ChevronRight,
   CloudFog,
   Database,
   Footprints,
+  Link2,
   Pencil,
   Play,
   RotateCcw,
@@ -15,12 +18,15 @@ import {
   TrainFront,
   TriangleAlert,
 } from "lucide-react";
+import { useState } from "react";
 import {
   assess,
   scenarios,
   time,
   type Trip,
 } from "../rail.ts";
+import { formatMinutesDelta } from "../shared/routes.ts";
+import { buildShareableTripUrl } from "../shared/tripUrl.ts";
 import { Scene } from "../scene.tsx";
 import {
   formatDisplayDate,
@@ -50,6 +56,7 @@ type DashboardViewProps = {
   onEdit: () => void;
   onToggleSave: () => void;
   onReviewAlternative: (altId: string) => void;
+  onSwitchAlternative: (altId: string) => void;
   onOpenAlerts: () => void;
   onOpenDataStatus: () => void;
 };
@@ -74,9 +81,23 @@ export function DashboardView({
   onEdit,
   onToggleSave,
   onReviewAlternative,
+  onSwitchAlternative,
   onOpenAlerts,
   onOpenDataStatus,
 }: DashboardViewProps) {
+  const [comparingId, setComparingId] = useState("");
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  async function handleCopyLink() {
+    const shareUrl = buildShareableTripUrl(trip);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      window.prompt("Copy this shareable journey link:", shareUrl);
+    }
+  }
   const {
     first,
     next,
@@ -293,6 +314,19 @@ export function DashboardView({
               <button
                 type="button"
                 className="btn btn-ghost"
+                aria-label="Copy shareable journey link"
+                onClick={() => void handleCopyLink()}
+              >
+                {copiedLink ? (
+                  <Check aria-hidden="true" />
+                ) : (
+                  <Link2 aria-hidden="true" />
+                )}
+                <span>{copiedLink ? "Copied" : "Share"}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
                 disabled={watchActive}
                 onClick={onEdit}
               >
@@ -498,42 +532,111 @@ export function DashboardView({
           <div className="alt-list">
             {alternatives.map((alt) => {
               const altTone = !alt.verified ? "grey" : riskTone(alt.riskLabel);
+              const isComparing = comparingId === alt.id;
+              const currentArr = next.end + (scheduled ? 0 : trip.hold);
+              const arrivalDelta = alt.end - currentArr;
               return (
-                <div className="alt-row" key={alt.id}>
-                  <div className="alt-name">
-                    <strong>{alt.name}</strong>
-                    <small>
-                      {alt.id} · Direct · {alt.end - alt.start} min · Demo
-                    </small>
-                    <small className="alt-reason">{alt.rankingReason}</small>
+                <div className="alt-entry" key={alt.id}>
+                  <div className="alt-row">
+                    <div className="alt-name">
+                      <strong>{alt.name}</strong>
+                      <small>
+                        {alt.id} · Direct · {alt.end - alt.start} min · Demo
+                      </small>
+                      <small className="alt-reason">{alt.rankingReason}</small>
+                    </div>
+                    <div className="alt-time">
+                      <strong>
+                        {time(alt.start)} → {time(alt.end)}
+                      </strong>
+                      <small>
+                        {!alt.verified
+                          ? "Timetable only"
+                          : `${alt.wait} min wait · ${alt.spare} min spare`}
+                      </small>
+                    </div>
+                    <span className={`risk-chip risk-chip--${altTone}`}>
+                      {alt.verified && alt.riskLabel === "Low" ? (
+                        <ShieldCheck aria-hidden="true" />
+                      ) : (
+                        <TriangleAlert aria-hidden="true" />
+                      )}
+                      {!alt.verified ? "Unverified" : `${alt.riskLabel} risk`}
+                    </span>
+                    <div className="alt-actions">
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        aria-expanded={isComparing}
+                        onClick={() =>
+                          setComparingId(isComparing ? "" : alt.id)
+                        }
+                      >
+                        <ArrowRightLeft aria-hidden="true" />
+                        {isComparing ? "Hide" : "Compare"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={watchActive}
+                        onClick={() => onSwitchAlternative(alt.id)}
+                      >
+                        Switch
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={watchActive}
+                        onClick={() => onReviewAlternative(alt.id)}
+                      >
+                        Review
+                        <ChevronRight aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="alt-time">
-                    <strong>
-                      {time(alt.start)} → {time(alt.end)}
-                    </strong>
-                    <small>
-                      {!alt.verified
-                        ? "Timetable only"
-                        : `${alt.wait} min wait · ${alt.spare} min spare`}
-                    </small>
-                  </div>
-                  <span className={`risk-chip risk-chip--${altTone}`}>
-                    {alt.verified && alt.riskLabel === "Low" ? (
-                      <ShieldCheck aria-hidden="true" />
-                    ) : (
-                      <TriangleAlert aria-hidden="true" />
-                    )}
-                    {!alt.verified ? "Unverified" : `${alt.riskLabel} risk`}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={watchActive}
-                    onClick={() => onReviewAlternative(alt.id)}
-                  >
-                    Review
-                    <ChevronRight aria-hidden="true" />
-                  </button>
+                  {isComparing && (
+                    <div className="compare-panel" role="region" aria-label={`Compare ${next.id} and ${alt.id}`}>
+                      <table className="compare-table">
+                        <thead>
+                          <tr>
+                            <th>Metric</th>
+                            <th>Current ({next.id})</th>
+                            <th>{alt.name} ({alt.id})</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>Departure</td>
+                            <td>{cancel ? "Cancelled" : time(departure)}</td>
+                            <td>{time(alt.start)} (PF {alt.platform})</td>
+                          </tr>
+                          <tr>
+                            <td>Arrival</td>
+                            <td>{cancel ? "Cancelled" : time(currentArr)}</td>
+                            <td>
+                              {time(alt.end)} ({formatMinutesDelta(arrivalDelta)})
+                            </td>
+                          </tr>
+                          <tr>
+                            <td>Transfer buffer</td>
+                            <td>
+                              {unknown ? "—" : `${margin} min (${state})`}
+                            </td>
+                            <td>
+                              {!alt.verified
+                                ? "Unverified (stale report)"
+                                : `${alt.spare} min (${alt.riskLabel})`}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td>Platform</td>
+                            <td>PF {next.platform}</td>
+                            <td>PF {alt.platform}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               );
             })}

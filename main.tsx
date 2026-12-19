@@ -27,6 +27,7 @@ import {
   scenario,
   type Trip,
 } from "./rail.ts";
+import { decodeTripFromSearch } from "./shared/tripUrl.ts";
 import "./style.css";
 
 function isValidTrip(value: unknown): value is Trip {
@@ -77,6 +78,12 @@ function isSubscriptionArray(value: unknown): value is LocalSubscriptionRef[] {
 function App() {
   const [view, setView] = useState<ViewId>("dashboard");
   const [trip, setTrip] = useLocalState<Trip>("trip", example, isValidTrip);
+  const [darkMode, setDarkMode] = useLocalState<boolean>(
+    "darkMode",
+    typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches),
+    (v): v is boolean => typeof v === "boolean",
+  );
   const [draft, setDraft] = useState<Trip>(trip);
   const [saved, setSaved] = useLocalState<Trip[]>("saved", [], isTripArray);
   const [history, setHistory] = useLocalState<string[]>(
@@ -145,6 +152,22 @@ function App() {
     (x) =>
       x.first === trip.first && x.next === trip.next && x.date === trip.date,
   );
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = darkMode ? "dark" : "light";
+  }, [darkMode]);
+
+  useEffect(() => {
+    const shared = decodeTripFromSearch(window.location.search);
+    if (shared) {
+      setTrip(shared);
+      setDraft(shared);
+      setObserved(Date.now());
+      setView("dashboard");
+    }
+    // Only apply URL journey params on initial load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 5000);
@@ -311,6 +334,8 @@ function App() {
         alertCount={history.length}
         savedCount={saved.length}
         watchActive={Boolean(watch)}
+        darkMode={darkMode}
+        onToggleTheme={() => setDarkMode((prev) => !prev)}
         onNavigate={handleNavigate}
         onOpenSaved={() => setActiveDialog("saved")}
         onOpenHelp={() => setActiveDialog("help")}
@@ -361,8 +386,22 @@ function App() {
               )
             }
             onReviewAlternative={(altId) =>
-              openPlan({ ...trip, next: altId, hold: 0, mode: "Custom" })
+              openPlan({
+                ...trip,
+                next: altId,
+                hold: 0,
+                mode: trip.mode === "Cancelled" ? "Custom" : trip.mode,
+              })
             }
+            onSwitchAlternative={(altId) => {
+              const err = applyTrip({
+                ...trip,
+                next: altId,
+                hold: 0,
+                mode: trip.mode === "Cancelled" ? "Custom" : trip.mode,
+              });
+              if (err) setError(err);
+            }}
             onOpenAlerts={() => handleNavigate("alerts")}
             onOpenDataStatus={() => handleNavigate("status")}
           />

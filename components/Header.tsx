@@ -5,7 +5,9 @@ import {
   Database,
   Home,
   LayoutDashboard,
+  Moon,
   Plus,
+  Sun,
   TrainFront,
 } from "lucide-react";
 import type { ViewId } from "./types.ts";
@@ -15,6 +17,8 @@ type HeaderProps = {
   alertCount: number;
   savedCount: number;
   watchActive: boolean;
+  darkMode: boolean;
+  onToggleTheme: () => void;
   onNavigate: (view: ViewId) => void;
   onOpenSaved: () => void;
   onOpenHelp: () => void;
@@ -33,6 +37,8 @@ export function Header({
   alertCount,
   savedCount,
   watchActive,
+  darkMode,
+  onToggleTheme,
   onNavigate,
   onOpenSaved,
   onOpenHelp,
@@ -96,6 +102,14 @@ export function Header({
           >
             <Bookmark aria-hidden="true" />
             <span className="nav-action-label">Saved</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost nav-icon-btn"
+            aria-label={darkMode ? "Switch to light theme" : "Switch to dark theme"}
+            onClick={onToggleTheme}
+          >
+            {darkMode ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
           </button>
           <button
             type="button"
