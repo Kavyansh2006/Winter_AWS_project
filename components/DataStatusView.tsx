@@ -167,6 +167,7 @@ export function DataStatusView({
               <li>Scenario switching, replay watch &amp; staleness checks</li>
               <li>Device-local saved journeys &amp; risk-change history</li>
               <li>Alert subscriptions, deduplication &amp; unsubscribe (local MockNotifier)</li>
+              <li>Live interchange visibility &amp; fog context (Open-Meteo, no key)</li>
             </ul>
           </div>
           <div className="capability-item">

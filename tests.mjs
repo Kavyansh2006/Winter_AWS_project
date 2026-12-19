@@ -35,6 +35,11 @@ import {
 } from "./backend/alertTypes.ts";
 import { MockAlertNotifier, resolveNotifier } from "./backend/notifier.ts";
 import { apiHandler, monitorHandler } from "./backend/lambda.ts";
+import {
+  classifyFogSeverity,
+  createWeatherService,
+  describeWeatherCode,
+} from "./providers/weatherProvider.ts";
 
 test("PRD §5 risk thresholds (<=0 High, 1–19 Medium, >=20 Low)", () => {
   assert.deepEqual(
@@ -827,4 +832,69 @@ test("split Lambda entry points respond without frontend bundle bloat", async ()
     suppressed: 0,
     failed: 0,
   });
+});
+
+test("live station weather provider caches, validates, and falls back honestly", async () => {
+  let calls = 0;
+  const service = createWeatherService({
+    fetchImpl: async () => {
+      calls += 1;
+      return new Response(
+        JSON.stringify({
+          current: {
+            time: "2026-12-19T19:00",
+            temperature_2m: 11.4,
+            relative_humidity_2m: 92,
+            weather_code: 45,
+            visibility: 180,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    },
+  });
+
+  const first = await service.getStationWeather("Kanpur Central");
+  assert.equal(first?.available, true);
+  assert.equal(first?.isLive, true);
+  assert.equal(first?.fogSeverity, "Dense fog");
+  assert.equal(first?.conditionLabel, "Fog");
+  assert.equal(first?.visibilityMeters, 180);
+
+  // Cached hit avoids duplicate upstream call
+  const second = await service.getStationWeather("kanpur central");
+  assert.equal(second?.station, "Kanpur Central");
+  assert.equal(calls, 1);
+
+  assert.equal(await service.getStationWeather("Unknown Station"), null);
+  assert.equal(classifyFogSeverity(700, 3), "Fog");
+  assert.equal(classifyFogSeverity(2500, 1), "Light mist");
+  assert.equal(classifyFogSeverity(8000, 0), "Clear");
+  assert.equal(describeWeatherCode(48), "Freezing fog");
+
+  // Upstream outage returns honest unavailable response
+  const downService = createWeatherService({
+    fetchImpl: async () => {
+      throw new Error("network down");
+    },
+  });
+  const testApi = createApiHandler({
+    logger: createLogger(() => {}),
+    weatherService: downService,
+  });
+  const res = await testApi(
+    "/api/v1/stations/Kanpur%20Central/weather",
+    "GET",
+    "",
+    "",
+  );
+  assert.equal(res.statusCode, 200);
+  const body = JSON.parse(res.body);
+  assert.equal(body.available, false);
+  assert.equal(body.isLive, false);
+  assert.equal(body.fogSeverity, "Unknown");
+  assert.equal(
+    (await testApi("/api/v1/stations/Nowhere/weather", "GET", "", "")).statusCode,
+    404,
+  );
 });

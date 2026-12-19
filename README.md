@@ -43,6 +43,23 @@ Open `http://localhost:5173`. Keep the terminal running; press `Ctrl+C` to stop.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+  User["Browser (Desktop / Mobile)"] --> CF["CloudFront HTTPS CDN"]
+  CF -->|"/"| S3[("Private S3 Bucket (dist/)")]
+  CF -->|"/api/*"| APIGW["API Gateway HTTP API"]
+  APIGW --> ApiFn["Lambda: api"]
+  EB["EventBridge (5 min)"] --> MonFn["Lambda: monitor"]
+  ApiFn --> OM["Open-Meteo Live Weather"]
+  ApiFn --> DDBSub[("DynamoDB: AlertSubscriptions + GSI")]
+  MonFn --> DDBSub
+  MonFn --> DDBStatus[("DynamoDB: JourneyStatus (TTL)")]
+  MonFn --> DDBEvents[("DynamoDB: AlertEvents (dedupe + TTL)")]
+  MonFn -.->|"Optional SNS mode"| SNS["Amazon SNS Topic"]
+  ApiFn --> CW["CloudWatch Logs & Alarms"]
+  MonFn --> CW
+```
+
 ```text
 Browser (React + Vite + TypeScript)
   ├─ components/        Header, HomeView, DashboardView, AlertsView, DataStatusView, dialogs, ErrorBoundary

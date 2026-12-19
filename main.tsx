@@ -19,6 +19,7 @@ import {
 } from "./components/types.ts";
 import { useJourneyApi } from "./hooks/useJourneyApi.ts";
 import { useLocalState } from "./hooks/useLocalState.ts";
+import { useStationWeather } from "./hooks/useStationWeather.ts";
 import { useWatchReplay } from "./hooks/useWatchReplay.ts";
 import {
   assess,
@@ -128,6 +129,9 @@ function App() {
   const { apiMode, health, preview, syncing, apiError } = useJourneyApi(
     effectiveTrip,
     refreshKey,
+  );
+  const { weather, loading: weatherLoading } = useStationWeather(
+    localResult.first.to,
   );
   const result = preview
     ? {
@@ -341,6 +345,8 @@ function App() {
             apiMode={apiMode}
             apiSyncing={syncing}
             apiError={apiError}
+            weather={weather}
+            weatherLoading={weatherLoading}
             error={error}
             isSaved={savedIndex >= 0}
             onSelectScenario={handleSelectScenario}
