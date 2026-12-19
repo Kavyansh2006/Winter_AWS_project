@@ -28,6 +28,7 @@ import {
   riskTone,
 } from "./types.ts";
 import type { ApiConnectionMode } from "../hooks/useJourneyApi.ts";
+import type { StationWeatherSnapshot } from "../providers/weatherProvider.ts";
 
 type DashboardViewProps = {
   trip: Trip;
@@ -39,6 +40,8 @@ type DashboardViewProps = {
   apiMode: ApiConnectionMode;
   apiSyncing: boolean;
   apiError: string;
+  weather: StationWeatherSnapshot | null;
+  weatherLoading: boolean;
   error: string;
   isSaved: boolean;
   onSelectScenario: (mode: string) => void;
@@ -61,6 +64,8 @@ export function DashboardView({
   apiMode,
   apiSyncing,
   apiError,
+  weather,
+  weatherLoading,
   error,
   isSaved,
   onSelectScenario,
@@ -220,6 +225,52 @@ export function DashboardView({
         <div className="stale-banner" role="status">
           <TriangleAlert aria-hidden="true" />
           <span>{apiError}</span>
+        </div>
+      )}
+
+      {(weatherLoading || weather) && (
+        <div className="weather-strip" role="status" aria-live="polite">
+          <span
+            className={`pill ${
+              weather?.isLive ? "pill--live" : "pill--info"
+            }`}
+          >
+            <CloudFog aria-hidden="true" />
+            {weather?.isLive
+              ? "Live weather · Open-Meteo"
+              : weatherLoading
+                ? "Checking weather…"
+                : "Weather unavailable"}
+          </span>
+          <span className="weather-strip-text">
+            {weatherLoading && !weather ? (
+              `Fetching current visibility for ${first.to}…`
+            ) : weather?.available ? (
+              <>
+                <strong>{weather.station}:</strong> {weather.conditionLabel} (
+                <strong>{weather.fogSeverity}</strong>)
+                {weather.visibilityMeters !== null
+                  ? ` · visibility ${
+                      weather.visibilityMeters >= 1000
+                        ? `${(weather.visibilityMeters / 1000).toFixed(1)} km`
+                        : `${weather.visibilityMeters} m`
+                    }`
+                  : ""}
+                {weather.temperatureC !== null
+                  ? ` · ${weather.temperatureC}°C`
+                  : ""}
+                {weather.humidityPercent !== null
+                  ? ` · ${weather.humidityPercent}% RH`
+                  : ""}
+                .{" "}
+                <span className="weather-note">
+                  Weather context only — train delays remain demo data.
+                </span>
+              </>
+            ) : (
+              `Live visibility context for ${first.to} is temporarily unavailable. Train delays remain demo data.`
+            )}
+          </span>
         </div>
       )}
 

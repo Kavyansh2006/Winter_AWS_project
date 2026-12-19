@@ -47,6 +47,7 @@ import {
   resolveProvider,
   type TrainDataProvider,
 } from "./providers/index.ts";
+import { createWeatherService } from "./providers/weatherProvider.ts";
 import {
   DEFAULT_TRANSFER_BUFFER_MINUTES,
   assess,
@@ -274,6 +275,7 @@ export type ApiHandlerOptions = {
   rateLimiter?: SimpleRateLimiter;
   alertStore?: AlertStore;
   notifier?: AlertNotifier;
+  weatherService?: ReturnType<typeof createWeatherService>;
   allowedOrigin?: string;
   defaultTransferMinutes?: number;
   staleAfterMs?: number;
@@ -282,10 +284,12 @@ export type ApiHandlerOptions = {
 const TRAIN_STATUS_RE = /^\/api\/v1\/trains\/([^/]+)\/status$/;
 const JOURNEY_ALTS_RE = /^\/api\/v1\/journeys\/([^/]+)\/alternatives$/;
 const ALERT_SUB_ITEM_RE = /^\/api\/v1\/alerts\/subscriptions\/([^/]+)$/;
+const STATION_WEATHER_RE = /^\/api\/v1\/stations\/([^/]+)\/weather$/;
 
 export function createApiHandler(options: ApiHandlerOptions = {}) {
   const logger = options.logger ?? createLogger();
   const rateLimiter = options.rateLimiter ?? new SimpleRateLimiter(60, 60_000);
+  const weatherService = options.weatherService ?? createWeatherService();
   const defaultTransferMinutes =
     options.defaultTransferMinutes ?? readDefaultTransferMinutes();
   const staleAfterMs = options.staleAfterMs ?? readStaleAfterMs();
@@ -511,6 +515,28 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
           defaultTransferMinutes,
         });
         return jsonResponse(lookup, 200, cors);
+      }
+
+      // GET /api/v1/stations/{station}/weather (Open-Meteo live fog context)
+      const weatherMatch = STATION_WEATHER_RE.exec(pathname);
+      if (weatherMatch) {
+        if (method !== "GET") {
+          return jsonResponse(
+            { error: "Method not allowed", code: "METHOD_NOT_ALLOWED" },
+            405,
+            { ...cors, allow: "GET, OPTIONS" },
+          );
+        }
+        const stationName = decodeURIComponent(weatherMatch[1]);
+        const snapshot = await weatherService.getStationWeather(stationName);
+        if (!snapshot) {
+          return jsonResponse(
+            { error: "Unknown station.", code: "NOT_FOUND" },
+            404,
+            cors,
+          );
+        }
+        return jsonResponse(snapshot, 200, cors);
       }
 
       // POST /api/v1/alerts/subscriptions

@@ -455,6 +455,33 @@ a:hover {
   border-color: var(--info-border);
 }
 
+.pill--live {
+  color: var(--risk-green-ink);
+  background: var(--risk-green-bg);
+  border-color: var(--risk-green-border);
+}
+
+.weather-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+}
+
+.weather-strip-text {
+  flex: 1 1 260px;
+  color: var(--text-primary);
+}
+
+.weather-note {
+  color: var(--text-muted);
+}
+
 .pill--btn {
   cursor: pointer;
 }
