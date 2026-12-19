@@ -9,6 +9,14 @@ import {
   scenario,
   time,
 } from "./rail.ts";
+import {
+  DemoTrainDataProvider,
+  ProviderError,
+  makeJourneyId,
+  parseJourneyId,
+  resolveProvider,
+  validateTrainStatusPayload,
+} from "./providers/index.ts";
 import { api } from "./server.ts";
 
 test("PRD §5 risk thresholds (<=0 High, 1–19 Medium, >=20 Low)", () => {
@@ -186,4 +194,153 @@ test("watch isolation, replay and delete", async (t) => {
   }
   await call("DELETE", token);
   assert.equal((await call("GET", token)).statusCode, 404);
+});
+
+test("DemoTrainDataProvider catalogue, journey and train status", async () => {
+  const provider = resolveProvider("demo");
+  assert.equal(provider.isDemo, true);
+
+  const cat = await provider.getCatalogue();
+  assert.equal(cat.isDemo, true);
+  assert.ok(cat.inbound.length >= 4 && cat.outgoing.length >= 8);
+
+  const nowMs = Date.parse("2026-12-19T07:00:00.000Z");
+  const updatedAt = "2026-12-19T06:58:00.000Z";
+  const journey = await provider.getJourney({ trip: example, updatedAt, nowMs });
+  assert.equal(journey.journeyId, makeJourneyId(example.first, example.next, example.date));
+  assert.equal(journey.isDemo, true);
+  assert.equal(journey.assessment.risk, "HIGH");
+  assert.equal(journey.alternatives[0].id, "F404");
+
+  const status = await provider.getTrainStatus("f101", {
+    mode: "Dense fog",
+    updatedAt,
+    nowMs,
+  });
+  assert.equal(status.trainId, "F101");
+  assert.equal(status.status, "delayed");
+  assert.equal(status.delayMinutes, 24);
+  assert.equal(status.isDemo, true);
+
+  const sched = await provider.getTrainStatus("F101", {
+    mode: "Schedule only",
+    updatedAt,
+    nowMs,
+  });
+  assert.equal(sched.status, "schedule_only");
+  assert.equal(sched.estimatedEnd, null);
+
+  const missing = await provider.getTrainStatus("F101", {
+    mode: "Insufficient data",
+    updatedAt,
+    nowMs,
+  });
+  assert.equal(missing.status, "missing");
+  assert.equal(missing.dataQuality, "missing");
+
+  const agedStale = await provider.getTrainStatus("F101", {
+    mode: "Dense fog",
+    updatedAt: "2026-12-19T06:40:00.000Z",
+    nowMs,
+  });
+  assert.equal(agedStale.status, "stale");
+  assert.equal(agedStale.dataQuality, "stale");
+
+  await assert.rejects(
+    () => provider.getTrainStatus("NOPE"),
+    (err) => err instanceof ProviderError && err.code === "NOT_FOUND" && err.statusCode === 404,
+  );
+});
+
+test("DemoTrainDataProvider alternatives and journeyId parsing", async () => {
+  const provider = new DemoTrainDataProvider();
+  const id = makeJourneyId("F101", "F202", example.date);
+  assert.deepEqual(parseJourneyId(id), {
+    first: "F101",
+    next: "F202",
+    date: example.date,
+  });
+  assert.equal(parseJourneyId("bad-id"), null);
+  assert.equal(parseJourneyId("F101-F202-2026-02-30"), null);
+
+  const alts = await provider.getAlternatives(id, { mode: "Dense fog" });
+  assert.equal(alts.verified, true);
+  assert.equal(alts.options[0].id, "F404");
+
+  const staleAlts = await provider.getAlternatives(id, {
+    mode: "Stale report",
+    delayMinutes: 150,
+  });
+  assert.equal(staleAlts.verified, false);
+  assert.ok(staleAlts.options.length > 0);
+
+  const missingAlts = await provider.getAlternatives(id, {
+    mode: "Insufficient data",
+  });
+  assert.equal(missingAlts.verified, false);
+  assert.deepEqual(missingAlts.options, []);
+
+  await assert.rejects(
+    () => provider.getAlternatives("bad-id"),
+    (err) => err instanceof ProviderError && err.code === "INVALID_INPUT" && err.statusCode === 422,
+  );
+});
+
+test("provider fault simulation, malformed validation and misconfiguration", async () => {
+  const provider = new DemoTrainDataProvider();
+
+  await assert.rejects(
+    () => provider.getTrainStatus("F101", { fault: "unavailable" }),
+    (err) => err instanceof ProviderError && err.code === "UNAVAILABLE" && err.statusCode === 503 && err.retryable,
+  );
+  await assert.rejects(
+    () => provider.getTrainStatus("F101", { fault: "rate_limited" }),
+    (err) => err instanceof ProviderError && err.code === "RATE_LIMITED" && err.statusCode === 429 && err.retryAfterSeconds === 60,
+  );
+  await assert.rejects(
+    () => provider.getTrainStatus("F101", { fault: "timeout" }),
+    (err) => err instanceof ProviderError && err.code === "TIMEOUT" && err.statusCode === 504 && err.retryable,
+  );
+  await assert.rejects(
+    () => provider.getTrainStatus("F101", { fault: "malformed" }),
+    (err) => err instanceof ProviderError && err.code === "MALFORMED_RESPONSE" && err.statusCode === 502,
+  );
+  await assert.rejects(
+    () => provider.getJourney({ trip: example, fault: "malformed" }),
+    (err) => err instanceof ProviderError && err.code === "MALFORMED_RESPONSE" && err.statusCode === 502,
+  );
+
+  assert.throws(
+    () => validateTrainStatusPayload(null, "demo"),
+    (err) => err instanceof ProviderError && err.code === "MALFORMED_RESPONSE",
+  );
+  assert.throws(
+    () =>
+      validateTrainStatusPayload(
+        {
+          trainId: "F101",
+          name: "Test",
+          from: "A",
+          to: "B",
+          platform: 0,
+          scheduledStart: 100,
+          scheduledEnd: 200,
+          estimatedStart: 100,
+          estimatedEnd: 200,
+          delayMinutes: 0,
+          status: "on_time",
+          source: "demo",
+          updatedAt: "2026-12-19T00:00:00.000Z",
+          dataQuality: "demo",
+          isDemo: true,
+        },
+        "demo",
+      ),
+    (err) => err instanceof ProviderError && err.code === "MALFORMED_RESPONSE",
+  );
+
+  assert.throws(
+    () => resolveProvider("unconfigured-live-api"),
+    (err) => err instanceof ProviderError && err.code === "MISCONFIGURED" && err.statusCode === 503,
+  );
 });
