@@ -1,0 +1,12 @@
+# Copy to samconfig.toml (gitignored if you add local overrides) and fill in
+# YOUR own stack name, region, and artifact bucket. Never commit secrets.
+
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "fogroute-dev"
+region = "ap-south-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "StageName=dev AllowedOrigin=https://YOUR_AMPLIFY_DOMAIN DataProvider=demo AlertSenderMode=mock DefaultTransferMinutes=15 StaleAfterSeconds=600"
+resolve_s3 = true

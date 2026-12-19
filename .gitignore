@@ -1,8 +1,12 @@
 node_modules/
 dist/
+dist-lambda/
+.aws-sam/
 .env*
+!.env.example
 *.zip
 stack.json
+infra/samconfig.toml
 *.log
 .aws/
 .DS_Store

@@ -1,0 +1,19 @@
+# AWS Amplify Hosting build specification (PRD §7).
+# Set VITE_API_BASE_URL in Amplify Console Environment Variables once the
+# SAM API stack is deployed. Never put backend secrets in VITE_* variables.
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - npm ci
+    build:
+      commands:
+        - npm run build:web
+  artifacts:
+    baseDirectory: dist
+    files:
+      - "**/*"
+  cache:
+    paths:
+      - node_modules/**/*

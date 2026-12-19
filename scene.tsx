@@ -1,54 +1,85 @@
-export function Scene() {
+export type SceneProps = {
+  foggy?: boolean;
+  night?: boolean;
+};
+
+export function Scene({ foggy = false, night = false }: SceneProps) {
+  const skyTop = night ? "#1b3650" : foggy ? "#adc4d3" : "#9cc5de";
+  const skyBottom = night ? "#4a6f8c" : foggy ? "#e8f0f4" : "#eef9ff";
+  const mountain1 = night ? "#2b4b66" : foggy ? "#b8cbd6" : "#b2d1e1";
+  const mountain2 = night ? "#213f59" : foggy ? "#9eb6c6" : "#91b7cc";
+  const mountain3 = night ? "#173247" : foggy ? "#7f9fb3" : "#6591ac";
+  const snowField = night ? "#b8cfde" : foggy ? "#e2edf2" : "#e6f3fa";
+
   return (
     <svg
-      className="scene"
+      className="hero-scene"
       viewBox="0 0 780 240"
       preserveAspectRatio="xMaxYMax slice"
-      aria-hidden
+      aria-hidden="true"
     >
       <defs>
-        <linearGradient id="sky" x2="0" y2="1">
-          <stop stopColor="#9cc5de" />
-          <stop offset=".75" stopColor="#eef9ff" />
+        <linearGradient id="fogroute-scene-sky" x2="0" y2="1">
+          <stop stopColor={skyTop} />
+          <stop offset=".75" stopColor={skyBottom} />
         </linearGradient>
-        <linearGradient id="body" x2="0" y2="1">
-          <stop stopColor="#e7f5fb" />
-          <stop offset=".72" stopColor="#89afc9" />
+        <linearGradient id="fogroute-scene-body" x2="0" y2="1">
+          <stop stopColor={night ? "#c4dae8" : "#e7f5fb"} />
+          <stop offset=".72" stopColor={night ? "#6b91ae" : "#89afc9"} />
           <stop offset="1" stopColor="#314e66" />
         </linearGradient>
         <path
-          id="pine"
+          id="fogroute-scene-pine"
           d="M0 0l-7 19h4l-9 14h6l-11 18h14v6h6v-6h14L6 33h6L3 19h4Z"
         />
         <pattern
-          id="windows"
+          id="fogroute-scene-windows"
           width="24"
           height="23"
           patternUnits="userSpaceOnUse"
         >
-          <rect width="20" height="19" rx="3" fill="#15334c" />
-          <path d="M2 2h16L2 11" fill="#426782" />
+          <rect
+            width="20"
+            height="19"
+            rx="3"
+            fill={night ? "#f7de9c" : "#15334c"}
+          />
+          <path
+            d="M2 2h16L2 11"
+            fill={night ? "#fff1c7" : "#426782"}
+          />
         </pattern>
       </defs>
-      <path fill="url(#sky)" d="M0 0h780v240H0z" />
-      <circle cx="444" cy="69" r="38" fill="#fff5d8" />
+      <path fill="url(#fogroute-scene-sky)" d="M0 0h780v240H0z" />
+      <circle
+        cx="444"
+        cy="69"
+        r={night ? 24 : 38}
+        fill={night ? "#e8f2ff" : "#fff5d8"}
+        opacity={foggy ? 0.55 : 0.95}
+      />
       {[
         "M0 115L180 36 290 107 361 60 441 118 630 14 780 122V240H0",
         "M0 125L230 70 394 139 506 82 569 107 710 36 780 70V240H0",
         "M0 154Q250 95 396 154T780 86V240H0",
       ].map((d, i) => (
-        <path key={d} d={d} fill={["#b2d1e1", "#91b7cc", "#6591ac"][i]} />
+        <path
+          key={d}
+          d={d}
+          fill={[mountain1, mountain2, mountain3][i]}
+        />
       ))}
       <path
         d="M538 65l92-51 78 56-64-31 11 20-32-25-10 20-6-10z"
-        fill="#deeff7"
+        fill={night ? "#9cbdd2" : "#deeff7"}
+        opacity={foggy ? 0.65 : 1}
       />
       {[0, 1].map((j) => (
-        <g key={j} fill={j ? "#315b76" : "#547f97"}>
+        <g key={j} fill={j ? (night ? "#1d3d54" : "#315b76") : night ? "#2b526b" : "#547f97"}>
           {Array.from({ length: 72 }, (_, i) => (
             <use
               key={i}
-              href="#pine"
+              href="#fogroute-scene-pine"
               transform={
                 "translate(" +
                 i * 11 +
@@ -65,7 +96,7 @@ export function Scene() {
           ))}
         </g>
       ))}
-      <path fill="#e6f3fa" d="M0 168Q344 150 780 183V240H0" />
+      <path fill={snowField} d="M0 168Q344 150 780 183V240H0" />
       <path
         stroke="#557589"
         strokeWidth="5"
@@ -81,9 +112,9 @@ export function Scene() {
       </g>
       <g transform="translate(464 103)">
         <path fill="#172e43" d="M69 61l250-27v70L20 84Z" />
-        <path fill="url(#body)" d="M63 4L340 -14V94L9 81Z" />
+        <path fill="url(#fogroute-scene-body)" d="M63 4L340 -14V94L9 81Z" />
         <path fill="#0d5772" d="M79 22L329 7v40L64 49Z" />
-        <path fill="url(#windows)" d="M90 22L332 10v35L90 45Z" />
+        <path fill="url(#fogroute-scene-windows)" d="M90 22L332 10v35L90 45Z" />
         <path fill="#ec603b" d="M35 58L336 61V71L36 66Z" />
         {[138, 229, 315].map((x) => (
           <g key={x}>
@@ -116,9 +147,15 @@ export function Scene() {
           cy={(i * 43) % 224}
           r={(i % 3) * 0.58 + 0.65}
           fill="white"
-          opacity=".7"
+          opacity={foggy ? 0.5 : 0.7}
         />
       ))}
+      {foggy && (
+        <>
+          <rect x="0" y="96" width="780" height="58" fill="#eef6fa" opacity="0.34" />
+          <rect x="0" y="150" width="780" height="90" fill="#eef6fa" opacity="0.28" />
+        </>
+      )}
     </svg>
   );
 }
