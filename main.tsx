@@ -17,6 +17,7 @@ import {
   type RecentCheck,
   type ViewId,
 } from "./components/types.ts";
+import { useJourneyApi } from "./hooks/useJourneyApi.ts";
 import { useLocalState } from "./hooks/useLocalState.ts";
 import { useWatchReplay } from "./hooks/useWatchReplay.ts";
 import {
@@ -89,6 +90,7 @@ function App() {
     (v): v is number => typeof v === "number" && Number.isFinite(v),
   );
   const [error, setError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [activeDialog, setActiveDialog] = useState<
     "" | "plan" | "saved" | "help"
@@ -99,11 +101,22 @@ function App() {
   const helpDialogRef = useRef<HTMLDialogElement>(null);
 
   const ageStale = now - observed > 600000;
-  const result = assess(
+  const effectiveTrip =
     ageStale && trip.mode !== "Cancelled" && trip.mode !== "Insufficient data"
       ? { ...trip, mode: "Stale report" }
-      : trip,
+      : trip;
+  const localResult = assess(effectiveTrip);
+  const { apiMode, health, preview, syncing, apiError } = useJourneyApi(
+    effectiveTrip,
+    refreshKey,
   );
+  const result = preview
+    ? {
+        ...localResult,
+        assessment: preview.assessment,
+        alternatives: preview.alternatives,
+      }
+    : localResult;
 
   const savedIndex = saved.findIndex(
     (x) =>
@@ -240,6 +253,7 @@ function App() {
       trip.mode === "Stale report" ? scenario(trip, "Dense fog") : trip;
     const err = applyTrip(refreshed);
     if (err) setError(err);
+    setRefreshKey((k) => k + 1);
   }
 
   async function handleToggleBrowserAlerts() {
@@ -305,6 +319,9 @@ function App() {
             watchActive={Boolean(watch)}
             busy={busy}
             polling={polling}
+            apiMode={apiMode}
+            apiSyncing={syncing}
+            apiError={apiError}
             error={error}
             isSaved={savedIndex >= 0}
             onSelectScenario={handleSelectScenario}
@@ -349,6 +366,8 @@ function App() {
             isStale={result.stale}
             mode={trip.mode}
             watchActive={Boolean(watch)}
+            apiMode={apiMode}
+            health={health}
           />
         )}
       </main>

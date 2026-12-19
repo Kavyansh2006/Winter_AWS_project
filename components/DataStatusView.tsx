@@ -7,12 +7,15 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { formatIstTime } from "./types.ts";
+import type { ApiConnectionMode, HealthResponse } from "../hooks/useJourneyApi.ts";
 
 type DataStatusViewProps = {
   observed: number;
   isStale: boolean;
   mode: string;
   watchActive: boolean;
+  apiMode: ApiConnectionMode;
+  health: HealthResponse | null;
 };
 
 export function DataStatusView({
@@ -20,6 +23,8 @@ export function DataStatusView({
   isStale,
   mode,
   watchActive,
+  apiMode,
+  health,
 }: DataStatusViewProps) {
   const isOfflineFile = location.protocol === "file:";
 
@@ -60,14 +65,26 @@ export function DataStatusView({
           <dl className="status-dl">
             <div>
               <dt>Active provider</dt>
-              <dd>Fictional demo timetable (in-repo sample)</dd>
+              <dd>{health?.providerLabel ?? "Fictional demo timetable (in-repo sample)"}</dd>
+            </div>
+            <div>
+              <dt>Backend API</dt>
+              <dd>
+                {apiMode === "connected" && health
+                  ? `Connected · v${health.version} (/api/v1/*)`
+                  : apiMode === "fallback"
+                    ? "Unavailable — using local fallback"
+                    : apiMode === "offline"
+                      ? "Offline standalone build (file://)"
+                      : "Connecting…"}
+              </dd>
             </div>
             <div>
               <dt>Runtime mode</dt>
               <dd>
                 {isOfflineFile
                   ? "Standalone offline HTML (local replay clock)"
-                  : "Local/web client with demo replay endpoint"}
+                  : "Web app wired to /api/v1/* demo provider adapter"}
               </dd>
             </div>
             <div>

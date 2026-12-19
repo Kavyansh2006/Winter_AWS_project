@@ -17,7 +17,13 @@ import {
   resolveProvider,
   validateTrainStatusPayload,
 } from "./providers/index.ts";
-import { api } from "./server.ts";
+import { api, createApiHandler, handler } from "./server.ts";
+import { createLogger } from "./backend/logger.ts";
+import {
+  MAX_BODY_BYTES,
+  SimpleRateLimiter,
+  extractBearerToken,
+} from "./backend/http.ts";
 
 test("PRD §5 risk thresholds (<=0 High, 1–19 Medium, >=20 Low)", () => {
   assert.deepEqual(
@@ -343,4 +349,180 @@ test("provider fault simulation, malformed validation and misconfiguration", asy
     () => resolveProvider("unconfigured-live-api"),
     (err) => err instanceof ProviderError && err.code === "MISCONFIGURED" && err.statusCode === 503,
   );
+});
+
+test("API v1 health, preview, train status, alternatives and legacy endpoints", async () => {
+  const logs = [];
+  const testApi = createApiHandler({
+    logger: createLogger((entry) => logs.push(entry)),
+    allowedOrigin: "https://fogroute.example",
+  });
+
+  // GET /api/v1/health
+  const healthRes = await testApi("/api/v1/health", "GET", "", "");
+  assert.equal(healthRes.statusCode, 200);
+  assert.equal(healthRes.headers["x-content-type-options"], "nosniff");
+  assert.equal(healthRes.headers["cache-control"], "no-store");
+  assert.equal(
+    healthRes.headers["access-control-allow-origin"],
+    "https://fogroute.example",
+  );
+  const health = JSON.parse(healthRes.body);
+  assert.equal(health.status, "ok");
+  assert.equal(health.provider, "demo");
+  assert.equal(health.isDemo, true);
+
+  // Method check -> 405
+  assert.equal((await testApi("/api/v1/health", "POST", "", "")).statusCode, 405);
+
+  // CORS preflight -> 204
+  assert.equal(
+    (await testApi("/api/v1/journeys/preview", "OPTIONS", "", "")).statusCode,
+    204,
+  );
+
+  // POST /api/v1/journeys/preview (PRD §8 response shape)
+  const previewRes = await testApi(
+    "/api/v1/journeys/preview",
+    "POST",
+    "",
+    JSON.stringify({ ...example, useDefaultTransfer: true }),
+  );
+  assert.equal(previewRes.statusCode, 200);
+  const preview = JSON.parse(previewRes.body);
+  assert.equal(preview.risk, "HIGH");
+  assert.equal(preview.bufferMinutes, -4);
+  assert.equal(preview.requiredTransferMinutes, 15);
+  assert.equal(preview.transferBufferSource, "default_unknown_station");
+  assert.equal(preview.alternatives[0].id, "F404");
+  assert.ok(preview.updatedAt && preview.explanation);
+
+  // Invalid JSON -> 400, invalid trip -> 422, oversized -> 413
+  assert.equal(
+    (await testApi("/api/v1/journeys/preview", "POST", "", "{bad")).statusCode,
+    400,
+  );
+  assert.equal(
+    (
+      await testApi(
+        "/api/v1/journeys/preview",
+        "POST",
+        "",
+        JSON.stringify({ first: "F101" }),
+      )
+    ).statusCode,
+    422,
+  );
+  assert.equal(
+    (
+      await testApi(
+        "/api/v1/journeys/preview",
+        "POST",
+        "",
+        "x".repeat(MAX_BODY_BYTES + 10),
+      )
+    ).statusCode,
+    413,
+  );
+
+  // GET /api/v1/trains/{trainId}/status
+  const statusRes = await testApi(
+    "/api/v1/trains/F101/status?mode=Dense%20fog&delayMinutes=18",
+    "GET",
+    "",
+    "",
+  );
+  assert.equal(statusRes.statusCode, 200);
+  const status = JSON.parse(statusRes.body);
+  assert.equal(status.trainId, "F101");
+  assert.equal(status.delayMinutes, 18);
+
+  assert.equal(
+    (await testApi("/api/v1/trains/UNKNOWN/status", "GET", "", "")).statusCode,
+    404,
+  );
+  assert.equal(
+    (await testApi("/api/v1/trains/F101/status?fault=rate_limited", "GET", "", ""))
+      .statusCode,
+    429,
+  );
+  assert.equal(
+    (await testApi("/api/v1/trains/F101/status?fault=malformed", "GET", "", ""))
+      .statusCode,
+    502,
+  );
+
+  // GET /api/v1/journeys/{journeyId}/alternatives
+  const jId = makeJourneyId("F101", "F202", example.date);
+  const altRes = await testApi(
+    `/api/v1/journeys/${jId}/alternatives?mode=Stale%20report&delayMinutes=150`,
+    "GET",
+    "",
+    "",
+  );
+  assert.equal(altRes.statusCode, 200);
+  const alts = JSON.parse(altRes.body);
+  assert.equal(alts.verified, false);
+  assert.ok(alts.options.length > 0);
+
+  // Legacy /api/trains with query string & /api/assess
+  assert.equal(
+    (await testApi("/api/trains?foo=bar", "GET", "", "")).statusCode,
+    200,
+  );
+  assert.equal(
+    (await testApi("/api/assess", "POST", "", JSON.stringify(example)))
+      .statusCode,
+    200,
+  );
+  assert.ok(logs.length > 0);
+});
+
+test("logger redaction, bearer parsing, rate limiting and Lambda events", async () => {
+  const captured = [];
+  const logger = createLogger((e) => captured.push(e));
+  logger.info("test.event", {
+    email: "user@example.com",
+    authorization: "Bearer secret-value",
+    token: "abc",
+    nested: { apiKey: "k-123", note: "sent to rider@example.com" },
+  });
+  assert.equal(captured[0].email, "[REDACTED]");
+  assert.equal(captured[0].authorization, "[REDACTED]");
+  assert.equal(captured[0].token, "[REDACTED]");
+  assert.equal(captured[0].nested.apiKey, "[REDACTED]");
+  assert.equal(captured[0].nested.note, "sent to [EMAIL_REDACTED]");
+
+  assert.equal(extractBearerToken({ authorization: "bearer my-tok" }), "my-tok");
+  assert.equal(extractBearerToken({ Authorization: "Bearer XYZ" }), "XYZ");
+  assert.equal(extractBearerToken({ Authorization: "Basic abc" }), "");
+
+  const limitedApi = createApiHandler({
+    rateLimiter: new SimpleRateLimiter(2, 60_000),
+    logger: createLogger(() => {}),
+  });
+  assert.equal((await limitedApi("/api/v1/health", "GET", "", "", "ip1")).statusCode, 200);
+  assert.equal((await limitedApi("/api/v1/health", "GET", "", "", "ip1")).statusCode, 200);
+  const blocked = await limitedApi("/api/v1/health", "GET", "", "", "ip1");
+  assert.equal(blocked.statusCode, 429);
+  assert.ok(Number(blocked.headers["retry-after"]) >= 1);
+
+  // Lambda API Gateway v2 & v1 (base64 body) + EventBridge monitor without TABLE
+  const v2 = await handler({
+    rawPath: "/api/v1/health",
+    requestContext: { http: { method: "GET", sourceIp: "127.0.0.1" } },
+  });
+  assert.equal(v2.statusCode, 200);
+
+  const v1 = await handler({
+    path: "/api/v1/journeys/preview",
+    httpMethod: "POST",
+    isBase64Encoded: true,
+    headers: { Authorization: "Bearer unused" },
+    body: Buffer.from(JSON.stringify(example), "utf8").toString("base64"),
+  });
+  assert.equal(v1.statusCode, 200);
+
+  const mon = await handler({ source: "aws.events" });
+  assert.deepEqual(mon, { checked: 0, advanced: 0, failed: 0 });
 });

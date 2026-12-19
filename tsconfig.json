@@ -10,5 +10,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["*.ts", "*.tsx", "components/**/*.ts", "components/**/*.tsx", "hooks/**/*.ts", "hooks/**/*.tsx", "shared/**/*.ts", "providers/**/*.ts"]
+  "include": ["*.ts", "*.tsx", "components/**/*.ts", "components/**/*.tsx", "hooks/**/*.ts", "hooks/**/*.tsx", "shared/**/*.ts", "providers/**/*.ts", "backend/**/*.ts"]
 }

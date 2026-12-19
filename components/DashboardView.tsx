@@ -27,6 +27,7 @@ import {
   formatIstTime,
   riskTone,
 } from "./types.ts";
+import type { ApiConnectionMode } from "../hooks/useJourneyApi.ts";
 
 type DashboardViewProps = {
   trip: Trip;
@@ -35,6 +36,9 @@ type DashboardViewProps = {
   watchActive: boolean;
   busy: boolean;
   polling: boolean;
+  apiMode: ApiConnectionMode;
+  apiSyncing: boolean;
+  apiError: string;
   error: string;
   isSaved: boolean;
   onSelectScenario: (mode: string) => void;
@@ -54,6 +58,9 @@ export function DashboardView({
   watchActive,
   busy,
   polling,
+  apiMode,
+  apiSyncing,
+  apiError,
   error,
   isSaved,
   onSelectScenario,
@@ -183,12 +190,22 @@ export function DashboardView({
         </button>
 
         <span className="controls-meta" aria-live="polite">
-          {polling && <span className="pulse-dot" aria-hidden="true" />}
+          {(polling || apiSyncing) && <span className="pulse-dot" aria-hidden="true" />}
           {watchActive
             ? "Auto replay · ~1 step/min"
-            : stale && trip.mode === "Stale report"
-              ? `Updated >10 min ago · last checked ${formatIstTime(observed)} IST`
-              : `Updated ${formatIstTime(observed)} IST`}
+            : apiSyncing
+              ? "Syncing /api/v1…"
+              : stale && trip.mode === "Stale report"
+                ? `Updated >10 min ago · last checked ${formatIstTime(observed)} IST`
+                : `${
+                    apiMode === "connected"
+                      ? "API synced"
+                      : apiMode === "fallback"
+                        ? "Local fallback"
+                        : apiMode === "offline"
+                          ? "Offline local"
+                          : "Demo"
+                  } · ${formatIstTime(observed)} IST`}
         </span>
       </div>
 
@@ -196,6 +213,13 @@ export function DashboardView({
         <div className="alert-banner" role="alert">
           <TriangleAlert aria-hidden="true" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {!error && apiError && (
+        <div className="stale-banner" role="status">
+          <TriangleAlert aria-hidden="true" />
+          <span>{apiError}</span>
         </div>
       )}
 
