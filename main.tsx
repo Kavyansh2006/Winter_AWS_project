@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AlertsView } from "./components/AlertsView.tsx";
+import { AlertsView, type LocalSubscriptionRef } from "./components/AlertsView.tsx";
 import { DashboardView } from "./components/DashboardView.tsx";
 import { DataStatusView } from "./components/DataStatusView.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
@@ -59,6 +59,20 @@ function isRecentChecks(value: unknown): value is RecentCheck[] {
   );
 }
 
+function isSubscriptionArray(value: unknown): value is LocalSubscriptionRef[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        typeof (item as LocalSubscriptionRef).subscriptionId === "string" &&
+        typeof (item as LocalSubscriptionRef).unsubscribeToken === "string" &&
+        typeof (item as LocalSubscriptionRef).journeyKey === "string",
+    )
+  );
+}
+
 function App() {
   const [view, setView] = useState<ViewId>("dashboard");
   const [trip, setTrip] = useLocalState<Trip>("trip", example, isValidTrip);
@@ -73,6 +87,11 @@ function App() {
     "recentChecks",
     [],
     isRecentChecks,
+  );
+  const [subscriptions, setSubscriptions] = useLocalState<LocalSubscriptionRef[]>(
+    "alertSubscriptions",
+    [],
+    isSubscriptionArray,
   );
   const [muted, setMuted] = useLocalState<boolean>(
     "mute",
@@ -354,6 +373,15 @@ function App() {
               trip={trip}
               history={history}
               muted={muted}
+              subscriptions={subscriptions}
+              onAddSubscription={(sub) =>
+                setSubscriptions((prev) => [sub, ...prev].slice(0, 20))
+              }
+              onRemoveSubscription={(id) =>
+                setSubscriptions((prev) =>
+                  prev.filter((item) => item.subscriptionId !== id),
+                )
+              }
               onToggleBrowserAlerts={handleToggleBrowserAlerts}
               onClearHistory={() => setHistory([])}
             />

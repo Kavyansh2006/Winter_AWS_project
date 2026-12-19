@@ -8,6 +8,18 @@ import {
   ScanCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { PublishCommand, SNSClient } from "@aws-sdk/client-sns";
+import { evaluateAlertSubscriptions } from "./backend/alertMonitor.ts";
+import { DynamoAlertStore, MemoryAlertStore } from "./backend/alertStore.ts";
+import {
+  hashSecret,
+  maskEmail,
+  normalizeEmail,
+  verifySecretHash,
+  type AlertNotifier,
+  type AlertStore,
+  type AlertSubscriptionRecord,
+  type AlertThreshold,
+} from "./backend/alertTypes.ts";
 import {
   contentTypeForPath,
   corsHeaders,
@@ -20,6 +32,7 @@ import {
   type HttpResponse,
 } from "./backend/http.ts";
 import { createLogger, type Logger } from "./backend/logger.ts";
+import { resolveNotifier } from "./backend/notifier.ts";
 import {
   ValidationError,
   parseJsonObject,
@@ -30,6 +43,7 @@ import {
 import {
   DEFAULT_STALE_AFTER_MS,
   ProviderError,
+  makeJourneyId,
   resolveProvider,
   type TrainDataProvider,
 } from "./providers/index.ts";
@@ -64,6 +78,24 @@ function getSns(): SNSClient {
 }
 
 const localWatches = new Map<string, Watch>();
+let defaultAlertStore: AlertStore | null = null;
+
+function getDefaultAlertStore(): AlertStore {
+  if (defaultAlertStore) return defaultAlertStore;
+  const subTable = process.env.ALERT_SUBSCRIPTIONS_TABLE;
+  const statusTable = process.env.JOURNEY_STATUS_TABLE;
+  const eventsTable = process.env.ALERT_EVENTS_TABLE;
+  if (subTable && statusTable && eventsTable) {
+    defaultAlertStore = new DynamoAlertStore({
+      subscriptionsTable: subTable,
+      journeyStatusTable: statusTable,
+      alertEventsTable: eventsTable,
+    });
+  } else {
+    defaultAlertStore = new MemoryAlertStore();
+  }
+  return defaultAlertStore;
+}
 
 type Watch = {
   id: string;
@@ -157,11 +189,36 @@ export type MonitorSummary = {
   checked: number;
   advanced: number;
   failed: number;
+  alerts?: {
+    checked: number;
+    snapshotsSaved: number;
+    triggered: number;
+    suppressed: number;
+    failed: number;
+  };
 };
 
 export async function monitor(logger: Logger = createLogger()): Promise<MonitorSummary> {
+  const alertSummary = process.env.ALERT_SUBSCRIPTIONS_TABLE
+    ? await evaluateAlertSubscriptions({
+        store: getDefaultAlertStore(),
+        provider: resolveProvider(process.env.DATA_PROVIDER || "demo", {
+          defaultTransferMinutes: readDefaultTransferMinutes(),
+          staleAfterMs: readStaleAfterMs(),
+        }),
+        notifier: resolveNotifier(process.env.ALERT_SENDER_MODE || "mock", logger),
+        logger,
+        defaultTransferMinutes: readDefaultTransferMinutes(),
+      })
+    : undefined;
+
   if (!TableName) {
-    return { checked: 0, advanced: 0, failed: 0 };
+    return {
+      checked: 0,
+      advanced: 0,
+      failed: 0,
+      ...(alertSummary ? { alerts: alertSummary } : {}),
+    };
   }
   let checked = 0;
   let advanced = 0;
@@ -203,13 +260,20 @@ export async function monitor(logger: Logger = createLogger()): Promise<MonitorS
   } while (key);
 
   logger.info("watch.monitor_complete", { checked, advanced, failed });
-  return { checked, advanced, failed };
+  return {
+    checked,
+    advanced,
+    failed,
+    ...(alertSummary ? { alerts: alertSummary } : {}),
+  };
 }
 
 export type ApiHandlerOptions = {
   provider?: TrainDataProvider;
   logger?: Logger;
   rateLimiter?: SimpleRateLimiter;
+  alertStore?: AlertStore;
+  notifier?: AlertNotifier;
   allowedOrigin?: string;
   defaultTransferMinutes?: number;
   staleAfterMs?: number;
@@ -217,6 +281,7 @@ export type ApiHandlerOptions = {
 
 const TRAIN_STATUS_RE = /^\/api\/v1\/trains\/([^/]+)\/status$/;
 const JOURNEY_ALTS_RE = /^\/api\/v1\/journeys\/([^/]+)\/alternatives$/;
+const ALERT_SUB_ITEM_RE = /^\/api\/v1\/alerts\/subscriptions\/([^/]+)$/;
 
 export function createApiHandler(options: ApiHandlerOptions = {}) {
   const logger = options.logger ?? createLogger();
@@ -232,6 +297,14 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
       defaultTransferMinutes,
       staleAfterMs,
     });
+  }
+
+  function getAlertStore(): AlertStore {
+    return options.alertStore ?? getDefaultAlertStore();
+  }
+
+  function getNotifier(): AlertNotifier {
+    return options.notifier ?? resolveNotifier(process.env.ALERT_SENDER_MODE || "mock", logger);
   }
 
   return async function handleApi(
@@ -438,6 +511,149 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
           defaultTransferMinutes,
         });
         return jsonResponse(lookup, 200, cors);
+      }
+
+      // POST /api/v1/alerts/subscriptions
+      if (pathname === "/api/v1/alerts/subscriptions") {
+        if (method !== "POST") {
+          return jsonResponse(
+            { error: "Method not allowed", code: "METHOD_NOT_ALLOWED" },
+            405,
+            { ...cors, allow: "POST, OPTIONS" },
+          );
+        }
+        const obj = parseJsonObject(body);
+        const email = normalizeEmail(obj.email);
+        if (!email) {
+          throw new ValidationError("Please provide a valid email address.", 422);
+        }
+        const rawThreshold =
+          typeof obj.threshold === "string"
+            ? obj.threshold.trim().toUpperCase()
+            : "";
+        if (rawThreshold !== "HIGH" && rawThreshold !== "MEDIUM") {
+          throw new ValidationError(
+            "Alert threshold must be HIGH or MEDIUM.",
+            422,
+          );
+        }
+        const threshold: AlertThreshold = rawThreshold;
+        const tripSource =
+          obj.journey && typeof obj.journey === "object" && !Array.isArray(obj.journey)
+            ? (obj.journey as Record<string, unknown>)
+            : obj;
+        const trip = parseTripPayload(tripSource);
+        try {
+          assess(trip, { defaultTransferMinutes });
+        } catch (err) {
+          throw new ValidationError(
+            err instanceof Error ? err.message : "Invalid journey details.",
+            422,
+          );
+        }
+
+        const subscriptionId = randomUUID();
+        const unsubscribeToken = randomUUID();
+        const journeyKey = makeJourneyId(trip.first, trip.next, trip.date);
+        const createdAt = new Date().toISOString();
+        const record: AlertSubscriptionRecord = {
+          subscriptionId,
+          email,
+          journeyKey,
+          trip,
+          threshold,
+          active: true,
+          activeCheck: "1",
+          unsubscribeTokenHash: hashSecret(unsubscribeToken),
+          createdAt,
+          lastAlertKey: null,
+          lastCheckedAt: null,
+        };
+        await getAlertStore().createSubscription(record);
+        const notifier = getNotifier();
+        logger.info("alert.subscription_created", {
+          subscriptionId,
+          journeyKey,
+          threshold,
+          deliveryMode: notifier.mode,
+          email, // Redacted automatically by logger
+        });
+        return jsonResponse(
+          {
+            subscriptionId,
+            journeyKey,
+            maskedEmail: maskEmail(email),
+            threshold,
+            active: true,
+            createdAt,
+            unsubscribeToken,
+            unsubscribeUrl: `/api/v1/alerts/subscriptions/${subscriptionId}?token=${unsubscribeToken}`,
+            deliveryMode: notifier.mode,
+            note:
+              notifier.mode === "mock"
+                ? "Stored with duplicate suppression. Local demo mode uses MockNotifier (no real emails sent)."
+                : "Subscription active. Duplicate notifications are suppressed automatically.",
+          },
+          201,
+          cors,
+        );
+      }
+
+      // DELETE /api/v1/alerts/subscriptions/{id}
+      const subMatch = ALERT_SUB_ITEM_RE.exec(pathname);
+      if (subMatch) {
+        if (method !== "DELETE") {
+          return jsonResponse(
+            { error: "Method not allowed", code: "METHOD_NOT_ALLOWED" },
+            405,
+            { ...cors, allow: "DELETE, OPTIONS" },
+          );
+        }
+        const subscriptionId = decodeURIComponent(subMatch[1]);
+        const providedToken = token || searchParams.get("token") || "";
+        if (!providedToken) {
+          return jsonResponse(
+            {
+              error: "Unsubscribe token is required.",
+              code: "UNAUTHORIZED",
+            },
+            401,
+            cors,
+          );
+        }
+        const store = getAlertStore();
+        const existing = await store.getSubscription(subscriptionId);
+        if (!existing) {
+          return jsonResponse(
+            { error: "Subscription not found.", code: "NOT_FOUND" },
+            404,
+            cors,
+          );
+        }
+        if (!verifySecretHash(providedToken, existing.unsubscribeTokenHash)) {
+          return jsonResponse(
+            { error: "Invalid unsubscribe token.", code: "FORBIDDEN" },
+            403,
+            cors,
+          );
+        }
+        const unsubscribedAt = existing.unsubscribedAt ?? new Date().toISOString();
+        if (existing.active) {
+          await store.deactivateSubscription(subscriptionId, unsubscribedAt);
+        }
+        logger.info("alert.subscription_deactivated", {
+          subscriptionId,
+          journeyKey: existing.journeyKey,
+        });
+        return jsonResponse(
+          {
+            subscriptionId,
+            active: false,
+            unsubscribedAt,
+          },
+          200,
+          cors,
+        );
       }
 
       // Legacy: GET /api/trains

@@ -24,6 +24,16 @@ import {
   SimpleRateLimiter,
   extractBearerToken,
 } from "./backend/http.ts";
+import { evaluateAlertSubscriptions } from "./backend/alertMonitor.ts";
+import { DynamoAlertStore, MemoryAlertStore } from "./backend/alertStore.ts";
+import {
+  maskEmail,
+  normalizeEmail,
+  shouldTriggerAlert,
+  verifySecretHash,
+  hashSecret,
+} from "./backend/alertTypes.ts";
+import { MockAlertNotifier, resolveNotifier } from "./backend/notifier.ts";
 
 test("PRD §5 risk thresholds (<=0 High, 1–19 Medium, >=20 Low)", () => {
   assert.deepEqual(
@@ -525,4 +535,277 @@ test("logger redaction, bearer parsing, rate limiting and Lambda events", async 
 
   const mon = await handler({ source: "aws.events" });
   assert.deepEqual(mon, { checked: 0, advanced: 0, failed: 0 });
+});
+
+test("alert subscriptions API, unsubscribe auth and PII-safe logs", async () => {
+  const logs = [];
+  const logger = createLogger((entry) => logs.push(entry));
+  const store = new MemoryAlertStore();
+  const notifier = new MockAlertNotifier(logger);
+  const testApi = createApiHandler({ logger, alertStore: store, notifier });
+
+  // Invalid email and threshold -> 422
+  assert.equal(
+    (
+      await testApi(
+        "/api/v1/alerts/subscriptions",
+        "POST",
+        "",
+        JSON.stringify({ email: "bad-email", threshold: "HIGH", journey: example }),
+      )
+    ).statusCode,
+    422,
+  );
+  assert.equal(
+    (
+      await testApi(
+        "/api/v1/alerts/subscriptions",
+        "POST",
+        "",
+        JSON.stringify({ email: "rider@example.com", threshold: "LOW", journey: example }),
+      )
+    ).statusCode,
+    422,
+  );
+
+  // Create valid subscription -> 201
+  const createRes = await testApi(
+    "/api/v1/alerts/subscriptions",
+    "POST",
+    "",
+    JSON.stringify({
+      email: "  Rider.One@Example.com ",
+      threshold: "HIGH",
+      journey: example,
+    }),
+  );
+  assert.equal(createRes.statusCode, 201);
+  const created = JSON.parse(createRes.body);
+  assert.equal(created.maskedEmail, "r***@example.com");
+  assert.equal(created.active, true);
+  assert.equal(created.deliveryMode, "mock");
+  assert.ok(created.subscriptionId && created.unsubscribeToken);
+
+  // Ensure raw email and plaintext unsubscribe token never appear in logs.
+  const serializedLogs = JSON.stringify(logs);
+  assert.ok(!serializedLogs.includes("rider.one@example.com"));
+  assert.ok(!serializedLogs.includes(created.unsubscribeToken));
+
+  // Unsubscribe auth checks: missing -> 401, wrong -> 403, missing id -> 404
+  assert.equal(
+    (
+      await testApi(
+        `/api/v1/alerts/subscriptions/${created.subscriptionId}`,
+        "DELETE",
+        "",
+        "",
+      )
+    ).statusCode,
+    401,
+  );
+  assert.equal(
+    (
+      await testApi(
+        `/api/v1/alerts/subscriptions/${created.subscriptionId}`,
+        "DELETE",
+        "wrong-token",
+        "",
+      )
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await testApi(
+        "/api/v1/alerts/subscriptions/nonexistent",
+        "DELETE",
+        "any-token",
+        "",
+      )
+    ).statusCode,
+    404,
+  );
+
+  // Valid unsubscribe via query token -> 200 and drops from active list
+  const delRes = await testApi(
+    created.unsubscribeUrl,
+    "DELETE",
+    "",
+    "",
+  );
+  assert.equal(delRes.statusCode, 200);
+  assert.equal(JSON.parse(delRes.body).active, false);
+  assert.equal((await store.listActiveSubscriptions()).length, 0);
+
+  // Helpers sanity check
+  assert.equal(normalizeEmail("  USER@Example.COM "), "user@example.com");
+  assert.equal(maskEmail("alice@example.com"), "a***@example.com");
+  assert.equal(verifySecretHash("tok", hashSecret("tok")), true);
+  assert.equal(verifySecretHash("other", hashSecret("tok")), false);
+  assert.equal(shouldTriggerAlert("HIGH", "MEDIUM", "demo"), false);
+  assert.equal(shouldTriggerAlert("MEDIUM", "MEDIUM", "demo"), true);
+  assert.equal(shouldTriggerAlert("HIGH", "HIGH", "stale"), false);
+  assert.equal(shouldTriggerAlert("HIGH", "INSUFFICIENT_DATA", "missing"), false);
+  assert.throws(() => resolveNotifier("ses"), /SES delivery requires/);
+});
+
+test("alert monitor snapshots, duplicate suppression and error isolation", async () => {
+  const logger = createLogger(() => {});
+  const store = new MemoryAlertStore();
+  const notifier = new MockAlertNotifier(logger);
+  const provider = new DemoTrainDataProvider();
+
+  await store.createSubscription({
+    subscriptionId: "sub-high",
+    email: "a@example.com",
+    journeyKey: makeJourneyId(example.first, example.next, example.date),
+    trip: example, // Dense fog -> HIGH
+    threshold: "HIGH",
+    active: true,
+    activeCheck: "1",
+    unsubscribeTokenHash: hashSecret("t1"),
+    createdAt: "2026-12-19T07:00:00.000Z",
+    lastAlertKey: null,
+    lastCheckedAt: null,
+  });
+
+  await store.createSubscription({
+    subscriptionId: "sub-stale",
+    email: "b@example.com",
+    journeyKey: makeJourneyId(example.first, example.next, example.date),
+    trip: scenario(example, "Stale report"),
+    threshold: "MEDIUM",
+    active: true,
+    activeCheck: "1",
+    unsubscribeTokenHash: hashSecret("t2"),
+    createdAt: "2026-12-19T07:00:00.000Z",
+    lastAlertKey: null,
+    lastCheckedAt: null,
+  });
+
+  // First pass triggers HIGH once and ignores STALE.
+  const first = await evaluateAlertSubscriptions({
+    store,
+    provider,
+    notifier,
+    logger,
+    nowMs: Date.parse("2026-12-19T07:10:00.000Z"),
+  });
+  assert.deepEqual(first, {
+    checked: 2,
+    snapshotsSaved: 2,
+    triggered: 1,
+    suppressed: 0,
+    failed: 0,
+  });
+  assert.equal(notifier.sent.length, 1);
+  assert.ok(await store.getJourneyStatus(makeJourneyId(example.first, example.next, example.date)));
+
+  // Second pass suppresses duplicate HIGH alert.
+  const second = await evaluateAlertSubscriptions({
+    store,
+    provider,
+    notifier,
+    logger,
+    nowMs: Date.parse("2026-12-19T07:15:00.000Z"),
+  });
+  assert.equal(second.triggered, 0);
+  assert.equal(second.suppressed, 1);
+  assert.equal(notifier.sent.length, 1);
+
+  // One failing send must not abort other subscriptions.
+  await store.createSubscription({
+    subscriptionId: "sub-med",
+    email: "c@example.com",
+    journeyKey: makeJourneyId("F101", "F202", example.date),
+    trip: scenario(example, "Light fog"), // MEDIUM
+    threshold: "MEDIUM",
+    active: true,
+    activeCheck: "1",
+    unsubscribeTokenHash: hashSecret("t3"),
+    createdAt: "2026-12-19T07:00:00.000Z",
+    lastAlertKey: null,
+    lastCheckedAt: null,
+  });
+  const flakyNotifier = {
+    mode: "mock",
+    sent: [],
+    async send(payload) {
+      this.sent.push(payload);
+      throw new Error("simulated send outage");
+    },
+  };
+  const third = await evaluateAlertSubscriptions({
+    store,
+    provider,
+    notifier: flakyNotifier,
+    logger,
+    nowMs: Date.parse("2026-12-19T07:20:00.000Z"),
+  });
+  assert.equal(third.failed, 1);
+  const failedEvent = await store.getAlertEvent(
+    `sub-med#${makeJourneyId("F101", "F202", example.date)}#MEDIUM`,
+  );
+  assert.equal(failedEvent?.deliveryStatus, "FAILED");
+});
+
+test("DynamoAlertStore uses indexed GSI Query (no Scan) and conditional dedupe", async () => {
+  const sentCommands = [];
+  const fakeClient = {
+    async send(cmd) {
+      sentCommands.push(cmd);
+      const name = cmd.constructor.name;
+      if (name === "QueryCommand") {
+        return {
+          Items: [
+            {
+              subscriptionId: "sub-1",
+              active: true,
+              activeCheck: "1",
+              email: "a@example.com",
+              journeyKey: "F101-F202-2026-12-19",
+              trip: example,
+              threshold: "HIGH",
+              unsubscribeTokenHash: "hash",
+              createdAt: "2026-12-19T07:00:00.000Z",
+              lastAlertKey: null,
+              lastCheckedAt: null,
+            },
+          ],
+        };
+      }
+      if (name === "PutCommand") {
+        const err = new Error("duplicate");
+        err.name = "ConditionalCheckFailedException";
+        throw err;
+      }
+      return {};
+    },
+  };
+
+  const dynamo = new DynamoAlertStore({
+    journeyStatusTable: "JourneyStatus",
+    subscriptionsTable: "AlertSubscriptions",
+    alertEventsTable: "AlertEvents",
+    client: fakeClient,
+  });
+
+  const active = await dynamo.listActiveSubscriptions();
+  assert.equal(active.length, 1);
+  assert.equal(sentCommands[0].constructor.name, "QueryCommand");
+  assert.equal(sentCommands[0].input.IndexName, "ActiveAlertsIndex");
+
+  const inserted = await dynamo.recordAlertEventIfNew({
+    eventKey: "evt-1",
+    subscriptionId: "sub-1",
+    eventType: "RISK_HIGH",
+    sentAt: "2026-12-19T07:00:00.000Z",
+    deliveryStatus: "PENDING",
+    expiryTime: 9999999999,
+  });
+  assert.equal(inserted, false);
+  assert.equal(
+    sentCommands[1].input.ConditionExpression,
+    "attribute_not_exists(eventKey)",
+  );
 });

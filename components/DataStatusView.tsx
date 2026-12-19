@@ -166,6 +166,7 @@ export function DataStatusView({
               <li>Ranked alternative suggestions &amp; honest empty state</li>
               <li>Scenario switching, replay watch &amp; staleness checks</li>
               <li>Device-local saved journeys &amp; risk-change history</li>
+              <li>Alert subscriptions, deduplication &amp; unsubscribe (local MockNotifier)</li>
             </ul>
           </div>
           <div className="capability-item">
@@ -176,7 +177,7 @@ export function DataStatusView({
             <ul>
               <li>All trains, stations, platforms &amp; fog delays are fictional</li>
               <li>Live railway API adapter pending verified provider access</li>
-              <li>Email alert subscriptions &amp; deduplication (Phase 5)</li>
+              <li>External email delivery (SES/SNS verification required)</li>
               <li>Deployable AWS SAM stack (Phase 6, approval-gated)</li>
             </ul>
           </div>
