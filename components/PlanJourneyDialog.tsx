@@ -180,6 +180,7 @@ export function PlanJourneyDialog({
                 className="field-input"
                 type="number"
                 required
+                disabled={key === "walk" && Boolean(draft.useDefaultTransfer)}
                 min={i ? 0 : 1}
                 max={i ? 240 : 60}
                 value={draft[key]}
@@ -196,9 +197,24 @@ export function PlanJourneyDialog({
           ))}
         </div>
 
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={Boolean(draft.useDefaultTransfer)}
+            onChange={(e) =>
+              onDraftChange({
+                ...draft,
+                useDefaultTransfer: e.target.checked,
+              })
+            }
+          />
+          <span>
+            Station transfer time unknown — use disclosed default (15 min)
+          </span>
+        </label>
+
         <p className="inline-note">
-          Demo times only. If station transfer time is unknown, 12 min walk +
-          3 min boarding (15 min total) is the current demo default.
+          Demo times only. Custom walk times add 3 minutes for boarding.
         </p>
 
         {formError && (

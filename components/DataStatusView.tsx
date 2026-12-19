@@ -95,37 +95,41 @@ export function DataStatusView({
             <span className="pill pill--info">Rule-based (not AI)</span>
           </div>
           <p className="card-lead">
-            The current baseline calculates{" "}
+            The PRD §5 rule-based baseline calculates{" "}
             <strong>
-              margin = onward departure − incoming arrival − (walk time + 3 min
-              boarding)
+              buffer = onward departure − estimated arrival − required transfer
+              buffer
             </strong>
-            .
+            . If station transfer time is unknown, a disclosed default of{" "}
+            <strong>15 minutes</strong> is used.
           </p>
           <ul className="plain-list">
             <li>
-              <strong>High risk:</strong> remaining margin under 10 minutes
+              <strong>High risk:</strong> buffer &le; 0 minutes (or incoming
+              train arrives after connecting departure)
             </li>
             <li>
-              <strong>Medium risk:</strong> 10–29 minutes remaining
+              <strong>Medium risk:</strong> buffer greater than 0 and under 20
+              minutes (1–19 min)
             </li>
             <li>
-              <strong>Low risk:</strong> 30 or more minutes remaining
+              <strong>Low risk:</strong> buffer of 20 minutes or more
             </li>
             <li>
-              <strong>Uncertain / Cancelled:</strong> stale reports (&gt;10 min)
-              or cancelled onward trains suspend confident recommendations
+              <strong>Insufficient data / Uncertain / Cancelled:</strong>{" "}
+              missing essential timing, stale reports (&gt;10 min), or cancelled
+              onward trains withdraw confident recommendations
             </li>
             <li>
               <strong>Alternatives window:</strong> later direct trains within 6
               hours with at least 5 spare minutes, ranked by safety band then
-              arrival time
+              earliest arrival
             </li>
           </ul>
           <p className="inline-note">
-            These thresholds are MVP demo heuristics, not official railway
-            rules. A planned Phase 2 update aligns them with the PRD §5
-            configurable transfer-buffer specification.
+            These thresholds are MVP rule-based heuristics (not official railway
+            rules and not AI prediction). Always check the actual buffer and
+            inputs.
           </p>
         </article>
       </div>

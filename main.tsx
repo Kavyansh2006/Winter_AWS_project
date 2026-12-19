@@ -100,7 +100,7 @@ function App() {
 
   const ageStale = now - observed > 600000;
   const result = assess(
-    ageStale && trip.mode !== "Cancelled"
+    ageStale && trip.mode !== "Cancelled" && trip.mode !== "Insufficient data"
       ? { ...trip, mode: "Stale report" }
       : trip,
   );
@@ -159,9 +159,9 @@ function App() {
           nextTrip.next +
           " · " +
           nextResult.state +
-          (nextResult.cancel || nextResult.stale
+          (nextResult.cancel || nextResult.stale || nextResult.missing
             ? ""
-            : " risk, " + nextResult.margin + " min margin");
+            : " risk, " + nextResult.margin + " min buffer");
         setHistory((prev) =>
           [`${formatIstTime(at)} IST · ${nextTrip.date} · ${msg}`, ...prev].slice(
             0,
@@ -187,7 +187,9 @@ function App() {
           checkedAt: at,
           state: nextResult.state,
           margin:
-            nextResult.cancel || nextResult.stale ? null : nextResult.margin,
+            nextResult.cancel || nextResult.stale || nextResult.missing
+              ? null
+              : nextResult.margin,
         };
         const head = prev[0];
         if (

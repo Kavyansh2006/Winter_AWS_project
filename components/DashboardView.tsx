@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import {
   assess,
-  risk,
   scenarios,
   time,
   type Trip,
@@ -76,34 +75,40 @@ export function DashboardView({
     alternatives,
     cancel,
     scheduled,
+    missing,
     need,
     gap,
     stale,
+    assessment,
   } = result;
 
-  const unknown = stale || cancel;
+  const unknown = stale || cancel || missing;
   const level = riskTone(state);
   const title = unknown ? state : `${state} risk`;
   const sourceLabel = stale
     ? "Cached demo · stale"
-    : scheduled
-      ? "Demo timetable"
-      : "Demo data";
+    : missing
+      ? "Demo · missing timing"
+      : scheduled
+        ? "Demo timetable"
+        : "Demo data";
 
   const isNight = first.start >= 1260 || next.start >= 1440;
   const isFoggy = trip.mode.toLowerCase().includes("fog") || trip.mode === "Severe delay";
 
-  const reason = cancel
-    ? "The onward train is cancelled. Review the alternatives below."
-    : stale
-      ? "Updates are over 10 minutes old. Check station announcements before changing plans."
-      : margin < 0
-        ? `You need ${need} minutes to change trains, but ${
-            gap < 0
-              ? `departure is ${-gap} minutes before you arrive.`
-              : `only have ${gap} minutes.`
-          }`
-        : `You have ${margin} minutes to spare after walking and boarding.`;
+  const reason = assessment.explanation;
+  const basisLabel =
+    assessment.arrivalBasis === "schedule_based"
+      ? "Schedule-based"
+      : assessment.arrivalBasis === "provider_estimate"
+        ? "Live estimate"
+        : assessment.dataQuality === "stale"
+          ? "Stale"
+          : assessment.dataQuality === "missing"
+            ? "Missing data"
+            : assessment.dataQuality === "cancelled"
+              ? "Cancelled"
+              : "Demo estimate";
 
   return (
     <div className="view-stack">
@@ -267,11 +272,13 @@ export function DashboardView({
                     >
                       {isCancelled
                         ? "Cancelled"
-                        : scheduled
-                          ? "Scheduled"
-                          : delayMins > 0
-                            ? `+${delayMins} min`
-                            : "On time"}
+                        : missing
+                          ? "Missing data"
+                          : scheduled
+                            ? "Scheduled"
+                            : delayMins > 0
+                              ? `+${delayMins} min`
+                              : "On time"}
                     </span>
                   </div>
 
@@ -279,11 +286,11 @@ export function DashboardView({
                     <div>
                       <span className="station-name">{leg.from}</span>
                       <div className="time-value">
-                        {isCancelled
+                        {isCancelled || missing
                           ? "—"
                           : time(i ? departure : leg.start)}
                       </div>
-                      {i === 1 && trip.hold > 0 && !scheduled && (
+                      {i === 1 && trip.hold > 0 && !scheduled && !missing && (
                         <s className="time-strike">{time(leg.start)}</s>
                       )}
                     </div>
@@ -295,11 +302,11 @@ export function DashboardView({
                     <div className="leg-end">
                       <span className="station-name">{leg.to}</span>
                       <div className="time-value">
-                        {isCancelled
+                        {isCancelled || missing
                           ? "—"
                           : time(i ? leg.end + (scheduled ? 0 : trip.hold) : arrival)}
                       </div>
-                      {delayMins > 0 && !scheduled && (
+                      {delayMins > 0 && !scheduled && !missing && (
                         <s className="time-strike">{time(leg.end)}</s>
                       )}
                     </div>
@@ -316,9 +323,7 @@ export function DashboardView({
         >
           <div className="card-head">
             <h2>Connection risk</h2>
-            <span className="meta-label">
-              {scheduled ? "Schedule-based" : stale ? "Stale" : "Demo estimate"}
-            </span>
+            <span className="meta-label">{basisLabel}</span>
           </div>
 
           <div className={`risk-notice tone-${level}`}>
@@ -343,16 +348,25 @@ export function DashboardView({
               <span>Time between trains</span>
               <strong>{unknown ? "—" : `${gap} min`}</strong>
             </div>
-            <div className="metric-row">
-              <span>Platform walk</span>
-              <strong>− {trip.walk} min</strong>
-            </div>
-            <div className="metric-row">
-              <span>Boarding allowance</span>
-              <strong>− 3 min</strong>
-            </div>
+            {assessment.transferBufferSource === "default_unknown_station" ? (
+              <div className="metric-row">
+                <span>Default transfer buffer</span>
+                <strong>− {assessment.requiredTransferMinutes} min</strong>
+              </div>
+            ) : (
+              <>
+                <div className="metric-row">
+                  <span>Platform walk</span>
+                  <strong>− {trip.walk} min</strong>
+                </div>
+                <div className="metric-row">
+                  <span>Boarding allowance</span>
+                  <strong>− 3 min</strong>
+                </div>
+              </>
+            )}
             <div className="metric-row metric-row--total">
-              <span>Remaining margin</span>
+              <span>Remaining buffer</span>
               <strong>{unknown ? "—" : `${margin} min`}</strong>
             </div>
           </div>
@@ -389,24 +403,26 @@ export function DashboardView({
           </span>
         </div>
         <p className="card-lead">
-          {stale
-            ? "Unverified timetable leads only — live/demo report is stale."
-            : "Later direct services within 6 hours (at least 5 spare min), ranked by transfer safety then earliest arrival."}
+          {missing
+            ? "Essential timing data is missing, so reachable alternatives cannot be computed reliably."
+            : stale
+              ? "Unverified timetable leads only (based on scheduled arrival) — current report is stale."
+              : "Later direct services within 6 hours (at least 5 spare min), ranked by transfer safety then earliest arrival."}
         </p>
 
         {!alternatives.length ? (
           <div className="empty-state">
             <TriangleAlert aria-hidden="true" />
             <p>
-              No reachable later train within the six-hour demo window. Check
-              with the station enquiry desk.
+              {missing
+                ? "No alternatives shown while essential timing data is unavailable. Check station announcements."
+                : "No reachable later train within the six-hour demo window. Check with the station enquiry desk."}
             </p>
           </div>
         ) : (
           <div className="alt-list">
             {alternatives.map((alt) => {
-              const altBand = risk(alt.spare);
-              const altTone = stale ? "grey" : riskTone(altBand);
+              const altTone = !alt.verified ? "grey" : riskTone(alt.riskLabel);
               return (
                 <div className="alt-row" key={alt.id}>
                   <div className="alt-name">
@@ -414,24 +430,25 @@ export function DashboardView({
                     <small>
                       {alt.id} · Direct · {alt.end - alt.start} min · Demo
                     </small>
+                    <small className="alt-reason">{alt.rankingReason}</small>
                   </div>
                   <div className="alt-time">
                     <strong>
                       {time(alt.start)} → {time(alt.end)}
                     </strong>
                     <small>
-                      {stale
+                      {!alt.verified
                         ? "Timetable only"
                         : `${alt.wait} min wait · ${alt.spare} min spare`}
                     </small>
                   </div>
                   <span className={`risk-chip risk-chip--${altTone}`}>
-                    {!stale && altBand === "Low" ? (
+                    {alt.verified && alt.riskLabel === "Low" ? (
                       <ShieldCheck aria-hidden="true" />
                     ) : (
                       <TriangleAlert aria-hidden="true" />
                     )}
-                    {stale ? "Unverified" : `${altBand} risk`}
+                    {!alt.verified ? "Unverified" : `${alt.riskLabel} risk`}
                   </span>
                   <button
                     type="button"

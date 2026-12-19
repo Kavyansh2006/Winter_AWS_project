@@ -130,9 +130,10 @@ export function HelpDialog({
           edit.
         </p>
         <p>
-          The current baseline deducts walking time and 3 minutes for boarding.
-          Under 10 minutes remaining is High risk, 10–29 Medium, and 30 or more
-          Low. These are demo heuristics, not official railway rules.
+          The PRD §5 baseline deducts walking time plus 3 minutes for boarding
+          (or a disclosed 15-minute default when station transfer time is
+          unknown). 0 minutes or less is High risk, 1–19 Medium, and 20 or more
+          Low. Missing essential timing returns Insufficient data.
         </p>
         <p>
           Reports expire after 10 minutes. All trains, platform numbers and
