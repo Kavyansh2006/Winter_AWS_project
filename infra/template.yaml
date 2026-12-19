@@ -1,0 +1,315 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  FogRoute winter rail connection assistant (API Gateway HTTP API, split
+  least-privilege Lambdas, DynamoDB tables with GSI & TTL, EventBridge,
+  optional SNS topic, CloudWatch Logs & error alarms).
+  WARNING: Do not deploy until AWS Budgets alerts and region are confirmed.
+
+Parameters:
+  StageName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+  AllowedOrigin:
+    Type: String
+    Default: ""
+    Description: Exact frontend origin for CORS (leave empty when same-origin).
+  DataProvider:
+    Type: String
+    Default: demo
+    AllowedValues: [demo]
+    Description: Keep demo until a permitted live railway API is verified.
+  AlertSenderMode:
+    Type: String
+    Default: mock
+    AllowedValues: [mock, sns]
+    Description: Use mock (no external delivery) or sns (anonymous topic signal).
+  DefaultTransferMinutes:
+    Type: Number
+    Default: 15
+    MinValue: 1
+    MaxValue: 60
+  StaleAfterSeconds:
+    Type: Number
+    Default: 600
+    MinValue: 60
+    MaxValue: 3600
+  MonitorSchedule:
+    Type: String
+    Default: rate(5 minutes)
+    Description: EventBridge schedule for checking active alert subscriptions.
+
+Conditions:
+  UseSns: !Equals [!Ref AlertSenderMode, sns]
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 20
+    MemorySize: 256
+    Architectures: [x86_64]
+    Environment:
+      Variables:
+        DATA_PROVIDER: !Ref DataProvider
+        ALERT_SENDER_MODE: !Ref AlertSenderMode
+        DEFAULT_TRANSFER_MINUTES: !Ref DefaultTransferMinutes
+        STALE_AFTER_SECONDS: !Ref StaleAfterSeconds
+        JOURNEY_STATUS_TABLE: !Ref JourneyStatusTable
+        ALERT_SUBSCRIPTIONS_TABLE: !Ref AlertSubscriptionsTable
+        ALERT_EVENTS_TABLE: !Ref AlertEventsTable
+
+Resources:
+  # --- DynamoDB tables (PRD §9) ---
+  JourneyStatusTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journeyKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journeyKey
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiryTime
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  AlertSubscriptionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: subscriptionId
+          AttributeType: S
+        - AttributeName: activeCheck
+          AttributeType: S
+      KeySchema:
+        - AttributeName: subscriptionId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: ActiveAlertsIndex
+          KeySchema:
+            - AttributeName: activeCheck
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  AlertEventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: eventKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: eventKey
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiryTime
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # Optional anonymous SNS topic (no default email subscription).
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Condition: UseSns
+    Properties:
+      DisplayName: !Sub "FogRoute ${StageName} Alerts"
+
+  # --- HTTP API Gateway (v2) with stage throttling ---
+  FogRouteHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  # --- API Lambda (least privilege: subscriptions CRUD only, no Scan/SNS) ---
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ApiLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      CodeUri: ../dist-lambda/api/
+      Handler: index.apiHandler
+      Environment:
+        Variables:
+          ALLOWED_ORIGIN: !Ref AllowedOrigin
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt AlertSubscriptionsTable.Arn
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogRouteHttpApi
+            Path: /api/v1/health
+            Method: GET
+        Preview:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogRouteHttpApi
+            Path: /api/v1/journeys/preview
+            Method: POST
+        TrainStatus:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogRouteHttpApi
+            Path: /api/v1/trains/{trainId}/status
+            Method: GET
+        Alternatives:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogRouteHttpApi
+            Path: /api/v1/journeys/{journeyId}/alternatives
+            Method: GET
+        CreateAlert:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogRouteHttpApi
+            Path: /api/v1/alerts/subscriptions
+            Method: POST
+        DeleteAlert:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogRouteHttpApi
+            Path: /api/v1/alerts/subscriptions/{id}
+            Method: DELETE
+        LegacyTrains:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogRouteHttpApi
+            Path: /api/trains
+            Method: GET
+        LegacyAssess:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogRouteHttpApi
+            Path: /api/assess
+            Method: POST
+        CorsPreflight:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogRouteHttpApi
+            Path: /api/{proxy+}
+            Method: OPTIONS
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
+      RetentionInDays: 7
+
+  # --- Monitor Lambda (least privilege: GSI Query, snapshots, dedupe, opt SNS) ---
+  MonitorFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: MonitorLogGroup
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-monitor"
+      CodeUri: ../dist-lambda/monitor/
+      Handler: index.monitorHandler
+      Environment:
+        Variables:
+          SNS_TOPIC_ARN: !If [UseSns, !Ref AlertsTopic, ""]
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource:
+                - !GetAtt AlertSubscriptionsTable.Arn
+                - !Sub "${AlertSubscriptionsTable.Arn}/index/ActiveAlertsIndex"
+            - Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+              Resource: !GetAtt AlertSubscriptionsTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt JourneyStatusTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt AlertEventsTable.Arn
+            - !If
+              - UseSns
+              - Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref AlertsTopic
+              - !Ref AWS::NoValue
+      Events:
+        ScheduledCheck:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref MonitorSchedule
+            Enabled: true
+
+  MonitorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-monitor"
+      RetentionInDays: 7
+
+  # --- CloudWatch Error Alarms ---
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: FogRoute API Lambda reported invocation errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  MonitorErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: FogRoute Monitor Lambda reported invocation errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref MonitorFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiEndpoint:
+    Description: Base HTTPS URL for FogRoute API Gateway HTTP API.
+    Value: !Sub "https://${FogRouteHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  JourneyStatusTableName:
+    Value: !Ref JourneyStatusTable
+  AlertSubscriptionsTableName:
+    Value: !Ref AlertSubscriptionsTable
+  AlertEventsTableName:
+    Value: !Ref AlertEventsTable

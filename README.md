@@ -1,10 +1,12 @@
 # FogRoute
 
-A mobile-friendly winter rail connection simulator built for two-leg journeys. Test how changing arrival times, walking time and departure delays affect a connection. **All train numbers, schedules, delays and platforms are fictional.** Check official services before travelling.
+A responsive **winter rail connection assistant** for two-leg journeys. Test how arrival delays, platform walking time, departure holds, stale reports, and missing timings affect a connection — with explainable rule-based risk, ranked alternatives, alert subscriptions with duplicate suppression, and deployable AWS SAM infrastructure.
 
-## Start from a new computer
+> **Important disclaimer:** All train numbers, names, stations, schedules, delays, and platforms in demo mode are **fictional sample data**. FogRoute is a decision-support tool; it does not book tickets, guarantee connections, replace official announcements, or claim live railway status without a permitted, verified API.
 
-Install Git and Node.js 24 LTS (includes npm). Open a terminal in your projects folder.
+## Quick Start (Clean Clone)
+
+Install Git and **Node.js 22.18+ LTS** (see [.nvmrc](.nvmrc)). No AWS account, API keys, or `.env` file are required to run locally.
 
 ```sh
 git clone https://github.com/Kavyansh2006/Winter_AWS_project.git
@@ -13,43 +15,116 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173 or the URL printed by Vite. Keep the terminal running. Press Ctrl+C to stop. On Windows, use npm.cmd in place of npm if PowerShell blocks scripts. No AWS login, API keys or .env file is required.
+Open `http://localhost:5173`. Keep the terminal running; press `Ctrl+C` to stop. On Windows PowerShell, use `npm.cmd` if execution policy blocks `npm`.
 
-## Start from an existing checkout
+### Scripts
 
-Open a terminal inside the folder containing package.json. Save local work before pulling.
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start Vite frontend + `/api/v1/*` and legacy `/api/*` local middleware |
+| `npm test` | Run all unit & integration tests (`node --test tests.mjs`) |
+| `npm run typecheck` | Run strict TypeScript check (`tsc`) |
+| `npm run build` | Type-check, build web app (`dist/`), bundle split Lambda artifacts (`dist-lambda/`), and build standalone offline `FogRoute.html` |
+| `npm run build:web` | Frontend production build only (`dist/`) — used by AWS Amplify |
+| `npm run build:lambda` | Build separate `api` and `monitor` Lambda bundles (`dist-lambda/`) |
+| `npm run build:offline` | Inline web assets into standalone `FogRoute.html` |
 
-```sh
-git pull --ff-only origin main
-npm ci
-npm run dev
-```
+## Try the Demo
 
-For daily restarts with unchanged dependencies, just run `npm run dev`. Use a feature branch per teammate, e.g. `git switch -c feature/alert-copy`, then push that branch and open a pull request.
-
-## Try the demo
-
-1. Start with Dense fog. F101 arrives at 18:24, F202 leaves at 18:35. After a 12-minute walk and 3 minutes to board, the shortfall is 4 minutes.
-2. Compare alternatives. F303 leaves only one minute of margin and is excluded. F505 ranks above F404 for its larger risk band, although F404 arrives earlier.
-3. Select Both delayed, then Stale report. Check that the dashboard withdraws its confident recommendation when reports expire. Refresh a sample with Refresh.
-4. Choose Edit. Search F104, set both delays to zero, then check the F808 connection. It leaves at 00:20 the next day with a 10-minute margin. Save it and reload.
-5. Run replay advances roughly once per minute. Use the scenario selector instead for a short video. Stop replay before editing or choosing another scenario. The bell opens history and optional browser notifications. Browser alerts require permission and an open page.
-
-## Test and build
-
-```sh
-npm test
-npm run build
-```
-
-The build type-checks the code, produces the Vite site in dist, writes a portable FogRoute.html you can open directly in a browser, and generates stack.json locally. It never deploys anything. The standalone HTML uses a local replay clock. Use the dev server to test HTTP endpoints.
+1. **Dashboard — Dense fog (`F101 → F202`):** `F101` arrives `18:24` (+24 min), `F202` departs `18:35`. With a `12 min` walk + `3 min` boarding (`15 min` transfer buffer), remaining buffer is **`-4 min` → High risk**.
+2. **Ranked alternatives (PRD §5 rules):** `F303` (`1 min` spare) is excluded. Under PRD §5 (`>=20 min` = Low risk), both `F404` (`26 min` spare) and `F505` (`51 min` spare) qualify as **Low risk**, so **`F404` ranks first** because it arrives earlier (`20:20` vs `21:05`).
+3. **Stale & missing data honesty:** Switch to **`Stale report`** to see FogRoute withdraw confident buffer numbers and mark alternatives as unverified timetable leads (computed from scheduled arrival so stale delays cannot hide trains). Click **Refresh** to recover. Try **`Insufficient data`** to see missing-timing handling.
+4. **Edit & unknown transfer default:** Click **Edit** (`Plan journey`), adjust delays (e.g., `F104 → F808` overnight departing `00:20 +1` with `10 min` buffer → Medium risk), or check *"Station transfer time unknown — use disclosed default (15 min)"*.
+5. **Home, Alerts & Data status:**
+   - **Home:** Quick scenario shortcuts and device-local recent checks.
+   - **Alerts:** Subscribe with an email and risk threshold (`POST /api/v1/alerts/subscriptions`), view masked active subscriptions, unsubscribe with one click (`DELETE /api/v1/alerts/subscriptions/{id}`), and optionally enable browser notifications. Local dev uses **`MockNotifier`** (no external emails sent).
+   - **Data status:** Inspect live API health (`/api/v1/health`), active provider, staleness cutoff, risk rules, and what is live vs. simulated vs. unsupported.
+6. **Replay mode:** Click **Run replay** to cycle through scenarios (~1 step/min) via `/api/watch` (or local clock inside `FogRoute.html`).
 
 ## Architecture
 
-- main.tsx, scene.tsx and style.css implement the dashboard, original rail illustration and responsive layout. Trips and history stay in browser storage.
-- rail.ts holds the demo timetable, risk rules and ranking shared by client and server. The walk is configurable. Margin under 10 minutes is high risk, 10–29 medium, 30+ low. The planner supports a scheduled connection up to six hours later. Alternatives require at least five spare minutes. Reports older than ten minutes are stale.
-- vite.config.ts runs server.ts locally. GET /api/trains returns the catalogue. POST /api/assess accepts a Trip from rail.ts. POST /api/watch creates a replay. GET and DELETE /api/watch require its bearer token. Local watches advance when polled and reset if the server restarts.
-- package.mjs builds a proposed single-stack AWS deployment. HTTP API Gateway routes both web assets and API traffic to Lambda. EventBridge invokes the monitor each minute. DynamoDB stores expiring demo watches. SNS receives anonymous high-risk signals with no default email subscription. CloudWatch stores function logs. This stack has not been deployed or verified in AWS.
-- Before public use, add traffic limits, billing alerts and private notification delivery, replace the demo adapter with an authorised feed, and replace demo table scans with indexed due work. There is no ticket booking or live rail integration.
+```text
+Browser (React + Vite + TypeScript)
+  ├─ components/        Header, HomeView, DashboardView, AlertsView, DataStatusView, dialogs, ErrorBoundary
+  ├─ hooks/             useLocalState, useJourneyApi (/api/v1/* w/ fallback), useWatchReplay
+  ├─ shared/            Pure PRD §5 risk engine, types & alternative ranking
+  ├─ providers/         TrainDataProvider contract, DemoTrainDataProvider & fault simulator
+  ├─ backend/           HTTP helpers, redacted JSON logger, validation, alert stores/monitor/notifiers, Lambda entries
+  ├─ server.ts          API router (/api/v1/* + legacy /api/*) & Vite dev middleware
+  └─ infra/             AWS SAM template (template.yaml) & samconfig.toml.example
+```
 
-Built with React, TypeScript, Vite, Lucide icons, esbuild and the AWS SDK for JavaScript. AI assistance from OpenAI Codex for planning, implementation and tests.
+### Risk Rules (PRD §5 — Rule-Based, Not AI)
+
+`buffer (min) = connecting departure − incoming arrival − required transfer buffer`
+
+- **High:** `buffer <= 0` min (or incoming arrives after connecting departure)
+- **Medium:** `0 < buffer < 20` min
+- **Low:** `buffer >= 20` min
+- **Insufficient data / Uncertain / Cancelled:** Missing essential timing, reports older than 10 minutes, or cancelled onward trains withdraw confident claims.
+- **Schedule-only:** Uses scheduled arrival and explicitly labels the estimate `schedule-based`.
+- **Unknown transfer time:** Uses a disclosed configurable default (`15` min).
+
+## API Endpoints
+
+| Method & Path | Purpose |
+| --- | --- |
+| `GET /api/v1/health` | Backend health, version, active provider, demo flag, defaults |
+| `POST /api/v1/journeys/preview` | Validate journey and return PRD risk assessment, summary & ranked alternatives |
+| `GET /api/v1/trains/{trainId}/status` | Return normalized train status, source, `dataQuality`, and `updatedAt` |
+| `GET /api/v1/journeys/{journeyId}/alternatives` | Return ranked alternatives for `FIRST-NEXT-YYYY-MM-DD` |
+| `POST /api/v1/alerts/subscriptions` | Create alert subscription (returns masked email + one-time `unsubscribeToken`) |
+| `DELETE /api/v1/alerts/subscriptions/{id}` | Token-protected unsubscribe (Bearer header or `?token=...`) |
+| `GET /api/trains` *(legacy)* | Catalogue from active `TrainDataProvider` |
+| `POST /api/assess` *(legacy)* | Journey assessment wrapper |
+| `POST/GET/DELETE /api/watch` *(legacy)* | Anonymous 6-stage replay watch with bearer token |
+
+Demo mode also supports `?fault=unavailable|rate_limited|malformed|timeout` on provider-backed v1 endpoints for testing error handling (`503`, `429`, `502`, `504`). Fault injection is disabled for non-demo providers.
+
+## Environment Variables
+
+See [.env.example](.env.example) for the full list of placeholders. **Never commit `.env` files, API keys, or secrets, and never place secrets in `VITE_*` variables.**
+
+- Public frontend: `VITE_API_BASE_URL` (empty for same-origin / Vite proxy).
+- Backend: `DATA_PROVIDER=demo`, `DEFAULT_TRANSFER_MINUTES=15`, `STALE_AFTER_SECONDS=600`, `ALLOWED_ORIGIN`, `ALERT_SENDER_MODE=mock|sns`, `SNS_TOPIC_ARN`, `JOURNEY_STATUS_TABLE`, `ALERT_SUBSCRIPTIONS_TABLE`, `ALERT_EVENTS_TABLE`, `RAIL_API_SECRET_ARN` (future live provider).
+
+## AWS Deployment Blueprint (Not Yet Deployed)
+
+FogRoute has **not** been deployed to AWS in this repository. Before deploying:
+
+1. **Set an AWS Budgets billing alarm** (e.g., \$5–\$10/month) and verify region & free-tier eligibility. API Gateway, Lambda, DynamoDB, Amplify, CloudWatch Logs, and SNS/SES may incur charges.
+2. **Backend (AWS SAM):** [infra/template.yaml](infra/template.yaml) deploys:
+   - HTTP API Gateway v2 with stage throttling (`10 req/s`, burst `20`).
+   - Two separate zip-packaged Lambdas (`dist-lambda/api`, `dist-lambda/monitor`, `nodejs22.x`) with **separate least-privilege IAM roles** — replacing the earlier inline `Code.ZipFile` approach that exceeded CloudFormation's `4,096`-byte limit.
+   - Three on-demand DynamoDB tables with SSE & PITR: `JourneyStatus` (TTL), `AlertSubscriptions` (`ActiveAlertsIndex` sparse GSI — **no table `Scan`**), and `AlertEvents` (TTL + conditional dedupe).
+   - EventBridge schedule (`rate(5 minutes)` default) invoking `MonitorFunction`.
+   - CloudWatch LogGroups (`7`-day retention) & Lambda error alarms.
+   - Optional anonymous SNS topic when `AlertSenderMode=sns` (no default email subscriptions).
+   - *Build & deploy manually only after approval:* copy [infra/samconfig.toml.example](infra/samconfig.toml.example) to `infra/samconfig.toml`, run `npm run build`, then `sam validate --template infra/template.yaml` and `sam deploy --config-file infra/samconfig.toml`.
+3. **Frontend (AWS Amplify Hosting):** [amplify.yml](amplify.yml) builds `dist/` via `npm run build:web`. Set `VITE_API_BASE_URL` to the SAM `ApiEndpoint` output and `ALLOWED_ORIGIN` to the Amplify HTTPS domain.
+4. **Cleanup:** Delete unused CloudFormation stacks and Amplify apps after hackathon demos.
+
+## What Is Live, Simulated, or Unsupported
+
+| Capability | Status |
+| --- | --- |
+| Two-leg validation, PRD §5 buffer/risk engine, ranked alternatives | **Working** (local & API) |
+| `TrainDataProvider` adapter & fault handling (`429`/`502`/`503`/`504`) | **Working** (demo adapter) |
+| Alert subscriptions, deduplication & token-protected unsubscribe | **Working** (in-memory locally / DynamoDB store code) |
+| Real railway live train tracking & delay feed | **Not integrated** (needs permitted, verified API) |
+| External email delivery (SES / SNS verified subscriptions) | **Not deployed** (local mode uses `MockNotifier`; SES requires `@aws-sdk/client-ses` + verified sender) |
+| User accounts & cloud-synced journey history | **Not supported** (anonymous device-local storage only) |
+| Ticket booking, payments, PNR management, AI prediction | **Out of scope** |
+
+## Git Collaboration Workflow
+
+Work on feature branches (`feature/*`) and open Pull Requests into `main`. Never push directly to `main`, and never commit secrets, `.env` files, `dist/`, `dist-lambda/`, or `FogRoute.html`.
+
+## Known Limitations
+
+- Railway schedules are fictional sample data for 5 stations (`Kanpur Central`, `Lucknow`, `New Delhi`, `Agra Cantt`, `Prayagraj`).
+- Legacy `/api/watch` replay uses an in-memory `Map` locally (or optional `TABLE` env var) and resets on server restart; `infra/template.yaml` scopes cloud deployment to `/api/v1/*` + legacy `/api/trains` & `/api/assess`.
+- Build/backend packages remain in `dependencies` in `package.json` to stay synchronized with the existing lockfile; moving them to `devDependencies` with lockfile regeneration is a safe cleanup task.
+- Automated Playwright E2E tests are not yet configured in CI.
+
+Verify schedules, platforms, and tickets directly with [Indian Railways enquiry](https://enquiry.indianrail.gov.in/).

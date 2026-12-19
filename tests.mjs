@@ -34,6 +34,7 @@ import {
   hashSecret,
 } from "./backend/alertTypes.ts";
 import { MockAlertNotifier, resolveNotifier } from "./backend/notifier.ts";
+import { apiHandler, monitorHandler } from "./backend/lambda.ts";
 
 test("PRD §5 risk thresholds (<=0 High, 1–19 Medium, >=20 Low)", () => {
   assert.deepEqual(
@@ -808,4 +809,22 @@ test("DynamoAlertStore uses indexed GSI Query (no Scan) and conditional dedupe",
     sentCommands[1].input.ConditionExpression,
     "attribute_not_exists(eventKey)",
   );
+});
+
+test("split Lambda entry points respond without frontend bundle bloat", async () => {
+  const health = await apiHandler({
+    rawPath: "/api/v1/health",
+    requestContext: { http: { method: "GET", sourceIp: "127.0.0.1" } },
+  });
+  assert.equal(health.statusCode, 200);
+  assert.equal(JSON.parse(health.body).provider, "demo");
+
+  const summary = await monitorHandler();
+  assert.deepEqual(summary, {
+    checked: 0,
+    snapshotsSaved: 0,
+    triggered: 0,
+    suppressed: 0,
+    failed: 0,
+  });
 });
