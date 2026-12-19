@@ -1,12 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, X } from "lucide-react";
-import {
-  inbound,
-  outgoing,
-  time,
-  type Train,
-  type Trip,
-} from "../rail.ts";
+import { inbound, outgoing, time, type Train, type Trip } from "../rail.ts";
 
 function TrainPicker({
   label,
@@ -47,9 +41,7 @@ function TrainPicker({
               type="button"
               role="option"
               aria-selected={isSelected}
-              className={
-                isSelected ? "choice-item is-selected" : "choice-item"
-              }
+              className={isSelected ? "choice-item is-selected" : "choice-item"}
               key={train.id}
               onClick={() => {
                 onSelect(train.id);
@@ -85,6 +77,7 @@ function connectingTrains(firstId: string) {
 
 type PlanJourneyDialogProps = {
   dialogRef: React.RefObject<HTMLDialogElement | null>;
+  defaultMinutes: number;
   draft: Trip;
   onDraftChange: (next: Trip) => void;
   onSubmit: (trip: Trip) => string | null;
@@ -93,6 +86,7 @@ type PlanJourneyDialogProps = {
 
 export function PlanJourneyDialog({
   dialogRef,
+  defaultMinutes,
   draft,
   onDraftChange,
   onSubmit,
@@ -166,6 +160,7 @@ export function PlanJourneyDialog({
         />
 
         <TrainPicker
+          key={draft.first}
           label={`Connecting train at ${firstTrain?.to ?? "interchange"}`}
           list={onwardList}
           selectedId={draft.next}
@@ -204,12 +199,13 @@ export function PlanJourneyDialog({
             onChange={(e) =>
               onDraftChange({
                 ...draft,
+                walk: draft.walk || 12,
                 useDefaultTransfer: e.target.checked,
               })
             }
           />
           <span>
-            Station transfer time unknown — use disclosed default (15 min)
+            Station transfer time unknown — use disclosed default ({defaultMinutes} min)
           </span>
         </label>
 

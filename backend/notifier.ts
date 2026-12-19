@@ -1,5 +1,9 @@
 import { PublishCommand, SNSClient } from "@aws-sdk/client-sns";
-import { maskEmail, type AlertNotificationPayload, type AlertNotifier } from "./alertTypes.ts";
+import {
+  maskEmail,
+  type AlertNotificationPayload,
+  type AlertNotifier,
+} from "./alertTypes.ts";
 import { createLogger, type Logger } from "./logger.ts";
 
 /**
@@ -59,10 +63,9 @@ export class SnsAlertNotifier implements AlertNotifier {
     await this.getClient().send(
       new PublishCommand({
         TopicArn: this.topicArn,
-        Subject: `${label}: ${payload.risk} risk (${payload.journeyKey})`,
+        Subject: `${label}: ${payload.risk} risk`,
         Message: [
-          `${label}: journey ${payload.journeyKey} reached ${payload.risk} connection risk.`,
-          payload.explanation,
+          `${label}: a monitored journey reached ${payload.risk} connection risk.`,
           `Source: ${payload.source} (updated ${payload.updatedAt}).`,
           "No passenger email or personal details included.",
         ].join("\n"),

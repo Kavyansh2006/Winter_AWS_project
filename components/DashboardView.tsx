@@ -15,18 +15,9 @@ import {
   TrainFront,
   TriangleAlert,
 } from "lucide-react";
-import {
-  assess,
-  scenarios,
-  time,
-  type Trip,
-} from "../rail.ts";
+import { assess, scenarios, time, type Trip } from "../rail.ts";
 import { Scene } from "../scene.tsx";
-import {
-  formatDisplayDate,
-  formatIstTime,
-  riskTone,
-} from "./types.ts";
+import { formatDisplayDate, formatIstTime, riskTone } from "./types.ts";
 import type { ApiConnectionMode } from "../hooks/useJourneyApi.ts";
 
 type DashboardViewProps = {
@@ -37,6 +28,7 @@ type DashboardViewProps = {
   busy: boolean;
   polling: boolean;
   apiMode: ApiConnectionMode;
+  staleSeconds: number;
   apiSyncing: boolean;
   apiError: string;
   error: string;
@@ -59,6 +51,7 @@ export function DashboardView({
   busy,
   polling,
   apiMode,
+  staleSeconds,
   apiSyncing,
   apiError,
   error,
@@ -101,7 +94,8 @@ export function DashboardView({
         : "Demo data";
 
   const isNight = first.start >= 1260 || next.start >= 1440;
-  const isFoggy = trip.mode.toLowerCase().includes("fog") || trip.mode === "Severe delay";
+  const isFoggy =
+    trip.mode.toLowerCase().includes("fog") || trip.mode === "Severe delay";
 
   const reason = assessment.explanation;
   const basisLabel =
@@ -181,11 +175,7 @@ export function DashboardView({
           onClick={onToggleReplay}
           disabled={busy}
         >
-          {watchActive ? (
-            <Square aria-hidden="true" />
-          ) : (
-            <Play aria-hidden="true" />
-          )}
+          {watchActive ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
           {busy ? "Updating…" : watchActive ? "Stop replay" : "Run replay"}
         </button>
 
@@ -196,7 +186,7 @@ export function DashboardView({
             : apiSyncing
               ? "Syncing /api/v1…"
               : stale && trip.mode === "Stale report"
-                ? `Updated >10 min ago · last checked ${formatIstTime(observed)} IST`
+                ? `Updated more than ${staleSeconds / 60} min ago · last checked ${formatIstTime(observed)} IST`
                 : `${
                     apiMode === "connected"
                       ? "API synced"
@@ -227,8 +217,8 @@ export function DashboardView({
         <div className="stale-banner" role="status">
           <TriangleAlert aria-hidden="true" />
           <span>
-            This sample report is stale (&gt;10 minutes old). Risk assessment
-            and alternatives below should be verified with station
+            This sample report is stale (over {staleSeconds / 60} minutes old). Risk
+            assessment and alternatives below should be verified with station
             announcements.
           </span>
         </div>
@@ -255,10 +245,7 @@ export function DashboardView({
                 aria-pressed={isSaved}
                 onClick={onToggleSave}
               >
-                <Bookmark
-                  aria-hidden="true"
-                  fill={isSaved ? "currentColor" : "none"}
-                />
+                <Bookmark aria-hidden="true" fill={isSaved ? "currentColor" : "none"} />
                 <span>{isSaved ? "Saved" : "Save"}</span>
               </button>
             </div>
@@ -310,9 +297,7 @@ export function DashboardView({
                     <div>
                       <span className="station-name">{leg.from}</span>
                       <div className="time-value">
-                        {isCancelled || missing
-                          ? "—"
-                          : time(i ? departure : leg.start)}
+                        {isCancelled || missing ? "—" : time(i ? departure : leg.start)}
                       </div>
                       {i === 1 && trip.hold > 0 && !scheduled && !missing && (
                         <s className="time-strike">{time(leg.start)}</s>
@@ -341,10 +326,7 @@ export function DashboardView({
           })}
         </article>
 
-        <article
-          className={`card risk-card tone-${level}`}
-          aria-live="polite"
-        >
+        <article className={`card risk-card tone-${level}`} aria-live="polite">
           <div className="card-head">
             <h2>Connection risk</h2>
             <span className="meta-label">{basisLabel}</span>
@@ -407,11 +389,7 @@ export function DashboardView({
             >
               View alternatives <ArrowRight aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={onOpenAlerts}
-            >
+            <button type="button" className="btn btn-secondary" onClick={onOpenAlerts}>
               <Bell aria-hidden="true" />
               Alerts
             </button>

@@ -2,6 +2,7 @@ import type { TrainDataProvider } from "../providers/types.ts";
 import {
   buildAlertEventKey,
   shouldTriggerAlert,
+  type AlertSubscriptionRecord,
   type AlertMonitorSummary,
   type AlertNotifier,
   type AlertStore,
@@ -12,6 +13,7 @@ const JOURNEY_STATUS_TTL_SECONDS = 24 * 60 * 60;
 const ALERT_EVENT_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export type EvaluateAlertsOptions = {
+  subscription?: AlertSubscriptionRecord;
   store: AlertStore;
   provider: TrainDataProvider;
   notifier: AlertNotifier;
@@ -33,7 +35,9 @@ export async function evaluateAlertSubscriptions(
   const nowIso = new Date(nowMs).toISOString();
   const nowEpoch = Math.floor(nowMs / 1000);
 
-  const subscriptions = await options.store.listActiveSubscriptions();
+  const subscriptions = options.subscription
+    ? [options.subscription]
+    : await options.store.listActiveSubscriptions();
   const summary: AlertMonitorSummary = {
     checked: subscriptions.length,
     snapshotsSaved: 0,
@@ -57,9 +61,7 @@ export async function evaluateAlertSubscriptions(
         station: lookup.first.to,
         scheduledArrival: lookup.missing ? null : lookup.first.end,
         estimatedArrival:
-          lookup.missing || lookup.scheduled || lookup.stale
-            ? null
-            : lookup.arrival,
+          lookup.missing || lookup.scheduled || lookup.stale ? null : lookup.arrival,
         status: lookup.state,
         source: lookup.source,
         updatedAt: lookup.updatedAt,
@@ -74,7 +76,7 @@ export async function evaluateAlertSubscriptions(
       );
 
       if (!trigger) {
-        // Clear lastAlertKey once risk recovers below threshold or goes stale.
+        // Clear lastAlertKey once risk recovers below threshold while retaining it through missing or stale reports.
         await options.store.updateSubscriptionCheck(sub.subscriptionId, {
           lastCheckedAt: nowIso,
           lastAlertKey:
@@ -87,12 +89,18 @@ export async function evaluateAlertSubscriptions(
       }
 
       const concreteRisk = lookup.assessment.risk as "LOW" | "MEDIUM" | "HIGH";
-      const eventKey = buildAlertEventKey(
+      const baseKey = buildAlertEventKey(
         sub.subscriptionId,
         sub.journeyKey,
         concreteRisk,
       );
 
+      // Keep an episode stable across repeat polls. After a clear report,
+      // the next crossing gets its own key even on the same train and date.
+      const episode = sub.lastAlertKey
+        ? sub.lastAlertKey.split("@")[1]
+        : sub.lastCheckedAt;
+      const eventKey = episode ? baseKey + "@" + episode : baseKey;
       if (sub.lastAlertKey === eventKey) {
         summary.suppressed += 1;
         await options.store.updateSubscriptionCheck(sub.subscriptionId, {
@@ -112,6 +120,11 @@ export async function evaluateAlertSubscriptions(
       });
 
       if (!inserted) {
+        const previous = await options.store.getAlertEvent(eventKey);
+        if (previous?.deliveryStatus !== "SENT") {
+          summary.suppressed++;
+          return;
+        }
         summary.suppressed += 1;
         await options.store.updateSubscriptionCheck(sub.subscriptionId, {
           lastCheckedAt: nowIso,
@@ -151,9 +164,7 @@ export async function evaluateAlertSubscriptions(
       summary.failed += 1;
       logger.error("alert.monitor_subscription_failed", {
         reason:
-          outcome.reason instanceof Error
-            ? outcome.reason.message
-            : "unknown error",
+          outcome.reason instanceof Error ? outcome.reason.message : "unknown error",
       });
     }
   }

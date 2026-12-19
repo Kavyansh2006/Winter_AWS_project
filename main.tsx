@@ -1,3 +1,4 @@
+import { useDemoAlerts } from "./hooks/useDemoAlerts.ts";
 import { ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,24 +9,12 @@ import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { Header } from "./components/Header.tsx";
 import { HomeView } from "./components/HomeView.tsx";
 import { PlanJourneyDialog } from "./components/PlanJourneyDialog.tsx";
-import {
-  HelpDialog,
-  SavedJourneysDialog,
-} from "./components/SavedAndHelpDialogs.tsx";
-import {
-  formatIstTime,
-  type RecentCheck,
-  type ViewId,
-} from "./components/types.ts";
+import { HelpDialog, SavedJourneysDialog } from "./components/SavedAndHelpDialogs.tsx";
+import { formatIstTime, type RecentCheck, type ViewId } from "./components/types.ts";
 import { useJourneyApi } from "./hooks/useJourneyApi.ts";
 import { useLocalState } from "./hooks/useLocalState.ts";
 import { useWatchReplay } from "./hooks/useWatchReplay.ts";
-import {
-  assess,
-  example,
-  scenario,
-  type Trip,
-} from "./rail.ts";
+import { assess, example, scenario, type Trip } from "./rail.ts";
 import "./style.css";
 
 function isValidTrip(value: unknown): value is Trip {
@@ -78,11 +67,7 @@ function App() {
   const [trip, setTrip] = useLocalState<Trip>("trip", example, isValidTrip);
   const [draft, setDraft] = useState<Trip>(trip);
   const [saved, setSaved] = useLocalState<Trip[]>("saved", [], isTripArray);
-  const [history, setHistory] = useLocalState<string[]>(
-    "history",
-    [],
-    isStringArray,
-  );
+  const [history, setHistory] = useLocalState<string[]>("history", [], isStringArray);
   const [recentChecks, setRecentChecks] = useLocalState<RecentCheck[]>(
     "recentChecks",
     [],
@@ -111,35 +96,47 @@ function App() {
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const [activeDialog, setActiveDialog] = useState<
-    "" | "plan" | "saved" | "help"
-  >("");
+  const [activeDialog, setActiveDialog] = useState<"" | "plan" | "saved" | "help">("");
 
   const planDialogRef = useRef<HTMLDialogElement>(null);
   const savedDialogRef = useRef<HTMLDialogElement>(null);
   const helpDialogRef = useRef<HTMLDialogElement>(null);
 
-  const ageStale = now - observed > 600000;
+  const [staleSeconds, setStaleSeconds] = useState(600);
+  const ageStale = now - observed > staleSeconds * 1000;
   const effectiveTrip =
     ageStale && trip.mode !== "Cancelled" && trip.mode !== "Insufficient data"
       ? { ...trip, mode: "Stale report" }
       : trip;
-  const localResult = assess(effectiveTrip);
+  const alertStatus = useDemoAlerts(effectiveTrip, subscriptions);
   const { apiMode, health, preview, syncing, apiError } = useJourneyApi(
     effectiveTrip,
     refreshKey,
   );
+  useEffect(() => {
+    if (
+      health &&
+      Number.isFinite(health.staleAfterSeconds) &&
+      health.staleAfterSeconds > 0
+    )
+      setStaleSeconds(health.staleAfterSeconds);
+  }, [health]);
+  const localResult = assess(effectiveTrip, {
+    defaultTransferMinutes: health?.defaultTransferMinutes,
+  });
   const result = preview
     ? {
         ...localResult,
+        need: preview.requiredTransferMinutes,
+        margin: preview.bufferMinutes ?? localResult.margin,
+        state: preview.summary.state,
         assessment: preview.assessment,
         alternatives: preview.alternatives,
       }
     : localResult;
 
   const savedIndex = saved.findIndex(
-    (x) =>
-      x.first === trip.first && x.next === trip.next && x.date === trip.date,
+    (x) => x.first === trip.first && x.next === trip.next && x.date === trip.date,
   );
 
   useEffect(() => {
@@ -174,7 +171,9 @@ function App() {
     (nextTrip: Trip, at = Date.now()): string | null => {
       let nextResult: ReturnType<typeof assess>;
       try {
-        nextResult = assess(nextTrip);
+        nextResult = assess(nextTrip, {
+          defaultTransferMinutes: health?.defaultTransferMinutes,
+        });
       } catch (err) {
         return err instanceof Error ? err.message : "Invalid journey details.";
       }
@@ -243,7 +242,14 @@ function App() {
       setError("");
       return null;
     },
-    [setHistory, setMuted, setObserved, setRecentChecks, setTrip],
+    [
+      setHistory,
+      setMuted,
+      setObserved,
+      setRecentChecks,
+      setTrip,
+      health?.defaultTransferMinutes,
+    ],
   );
 
   const { busy, polling, toggleReplay } = useWatchReplay({
@@ -268,8 +274,7 @@ function App() {
   }
 
   function handleRefresh() {
-    const refreshed =
-      trip.mode === "Stale report" ? scenario(trip, "Dense fog") : trip;
+    const refreshed = trip.mode === "Stale report" ? scenario(trip, "Dense fog") : trip;
     const err = applyTrip(refreshed);
     if (err) setError(err);
     setRefreshKey((k) => k + 1);
@@ -284,9 +289,7 @@ function App() {
       const granted = await window.Notification.requestPermission();
       setMuted(granted !== "granted");
       if (granted !== "granted") {
-        setError(
-          "Browser notifications blocked. In-app risk history remains active.",
-        );
+        setError("Browser notifications blocked. In-app risk history remains active.");
       } else {
         setError("");
       }
@@ -339,6 +342,7 @@ function App() {
             busy={busy}
             polling={polling}
             apiMode={apiMode}
+            staleSeconds={staleSeconds}
             apiSyncing={syncing}
             apiError={apiError}
             error={error}
@@ -355,7 +359,12 @@ function App() {
               )
             }
             onReviewAlternative={(altId) =>
-              openPlan({ ...trip, next: altId, hold: 0, mode: "Custom" })
+              openPlan({
+                ...trip,
+                next: altId,
+                hold: 0,
+                mode: result.stale || result.scheduled ? "Schedule only" : "Custom",
+              })
             }
             onOpenAlerts={() => handleNavigate("alerts")}
             onOpenDataStatus={() => handleNavigate("status")}
@@ -370,7 +379,8 @@ function App() {
               </div>
             )}
             <AlertsView
-              trip={trip}
+              alertStatus={alertStatus}
+              trip={effectiveTrip}
               history={history}
               muted={muted}
               subscriptions={subscriptions}
@@ -401,8 +411,8 @@ function App() {
       </main>
 
       <footer className="site-footer">
-        Simulated services · All times IST · +1 means next day. Verify
-        schedules, tickets and availability with{" "}
+        Simulated services · All times IST · +1 means next day. Verify schedules,
+        tickets and availability with{" "}
         <a
           href="https://enquiry.indianrail.gov.in/"
           target="_blank"
@@ -414,7 +424,9 @@ function App() {
       </footer>
 
       <PlanJourneyDialog
+        key={activeDialog === "plan" ? "editing" : "closed"}
         dialogRef={planDialogRef}
+        defaultMinutes={health?.defaultTransferMinutes ?? 15}
         draft={draft}
         onDraftChange={setDraft}
         onSubmit={(nextTrip) => {
@@ -438,6 +450,7 @@ function App() {
       />
 
       <HelpDialog
+        staleSeconds={staleSeconds}
         dialogRef={helpDialogRef}
         onOpenDataStatus={() => handleNavigate("status")}
         onClose={() => setActiveDialog("")}

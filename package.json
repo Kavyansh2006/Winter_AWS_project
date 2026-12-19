@@ -10,7 +10,9 @@
     "build:lambda": "node package.mjs",
     "build:offline": "node bundle.mjs",
     "build": "npm run build:web && npm run build:lambda && npm run build:offline",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:e2e": "playwright test",
+    "verify": "npm test && npm run build && npm run test:e2e"
   },
   "repository": {
     "type": "git",
@@ -38,6 +40,8 @@
     "vite": "^8.4.4"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "prettier": "^3.10.3"
   },
   "engines": {

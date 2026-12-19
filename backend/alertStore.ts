@@ -77,7 +77,11 @@ export class MemoryAlertStore implements AlertStore {
   }
 
   async recordAlertEventIfNew(event: AlertEventRecord): Promise<boolean> {
-    if (this.alertEvents.has(event.eventKey)) return false;
+    if (
+      this.alertEvents.has(event.eventKey) &&
+      this.alertEvents.get(event.eventKey)?.deliveryStatus !== "FAILED"
+    )
+      return false;
     this.alertEvents.set(event.eventKey, { ...event });
     return true;
   }
@@ -199,9 +203,7 @@ export class DynamoAlertStore implements AlertStore {
           }
         }
       }
-      exclusiveStartKey = res?.LastEvaluatedKey as
-        | Record<string, unknown>
-        | undefined;
+      exclusiveStartKey = res?.LastEvaluatedKey as Record<string, unknown> | undefined;
     } while (exclusiveStartKey);
 
     return results;
@@ -258,7 +260,9 @@ export class DynamoAlertStore implements AlertStore {
         new PutCommand({
           TableName: this.alertEventsTable,
           Item: event,
-          ConditionExpression: "attribute_not_exists(eventKey)",
+          ConditionExpression:
+            "attribute_not_exists(eventKey) OR deliveryStatus = :failed",
+          ExpressionAttributeValues: { ":failed": "FAILED" },
         }),
       );
       return true;

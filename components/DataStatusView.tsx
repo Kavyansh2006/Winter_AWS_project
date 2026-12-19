@@ -39,8 +39,8 @@ export function DataStatusView({
           <h1>Data status &amp; about FogRoute</h1>
           <p>
             FogRoute is a decision-support assistant for two-leg winter rail
-            connections. It never fabricates live railway feeds, guarantees
-            connections, or replaces official announcements.
+            connections. It never fabricates live railway feeds, guarantees connections,
+            or replaces official announcements.
           </p>
         </div>
       </section>
@@ -65,7 +65,9 @@ export function DataStatusView({
           <dl className="status-dl">
             <div>
               <dt>Active provider</dt>
-              <dd>{health?.providerLabel ?? "Fictional demo timetable (in-repo sample)"}</dd>
+              <dd>
+                {health?.providerLabel ?? "Fictional demo timetable (in-repo sample)"}
+              </dd>
             </div>
             <div>
               <dt>Backend API</dt>
@@ -101,7 +103,10 @@ export function DataStatusView({
             </div>
             <div>
               <dt>Staleness cutoff</dt>
-              <dd>10 minutes (withdraws confident risk claims)</dd>
+              <dd>
+                {(health?.staleAfterSeconds ?? 600) / 60} minutes (withdraws confident
+                risk claims)
+              </dd>
             </div>
           </dl>
         </article>
@@ -114,39 +119,36 @@ export function DataStatusView({
           <p className="card-lead">
             The PRD §5 rule-based baseline calculates{" "}
             <strong>
-              buffer = onward departure − estimated arrival − required transfer
-              buffer
+              buffer = onward departure − estimated arrival − required transfer buffer
             </strong>
             . If station transfer time is unknown, a disclosed default of{" "}
             <strong>15 minutes</strong> is used.
           </p>
           <ul className="plain-list">
             <li>
-              <strong>High risk:</strong> buffer &le; 0 minutes (or incoming
-              train arrives after connecting departure)
+              <strong>High risk:</strong> buffer &le; 0 minutes (or incoming train
+              arrives after connecting departure)
             </li>
             <li>
-              <strong>Medium risk:</strong> buffer greater than 0 and under 20
-              minutes (1–19 min)
+              <strong>Medium risk:</strong> buffer greater than 0 and under 20 minutes
+              (1–19 min)
             </li>
             <li>
               <strong>Low risk:</strong> buffer of 20 minutes or more
             </li>
             <li>
-              <strong>Insufficient data / Uncertain / Cancelled:</strong>{" "}
-              missing essential timing, stale reports (&gt;10 min), or cancelled
-              onward trains withdraw confident recommendations
+              <strong>Insufficient data / Uncertain / Cancelled:</strong> missing
+              essential timing, stale reports, or cancelled onward trains withdraw
+              confident recommendations
             </li>
             <li>
-              <strong>Alternatives window:</strong> later direct trains within 6
-              hours with at least 5 spare minutes, ranked by safety band then
-              earliest arrival
+              <strong>Alternatives window:</strong> later direct trains within 6 hours
+              with at least 5 spare minutes, ranked by safety band then earliest arrival
             </li>
           </ul>
           <p className="inline-note">
-            These thresholds are MVP rule-based heuristics (not official railway
-            rules and not AI prediction). Always check the actual buffer and
-            inputs.
+            These thresholds are MVP rule-based heuristics (not official railway rules
+            and not AI prediction). Always check the actual buffer and inputs.
           </p>
         </article>
       </div>
@@ -166,7 +168,10 @@ export function DataStatusView({
               <li>Ranked alternative suggestions &amp; honest empty state</li>
               <li>Scenario switching, replay watch &amp; staleness checks</li>
               <li>Device-local saved journeys &amp; risk-change history</li>
-              <li>Alert subscriptions, deduplication &amp; unsubscribe (local MockNotifier)</li>
+              <li>
+                Alert subscriptions, deduplication &amp; unsubscribe (local
+                MockNotifier)
+              </li>
             </ul>
           </div>
           <div className="capability-item">

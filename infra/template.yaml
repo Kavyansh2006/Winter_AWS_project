@@ -148,6 +148,7 @@ Resources:
       Environment:
         Variables:
           ALLOWED_ORIGIN: !Ref AllowedOrigin
+          SNS_TOPIC_ARN: !If [UseSns, !Ref AlertsTopic, ""]
       Policies:
         - Statement:
             - Effect: Allow
@@ -249,6 +250,7 @@ Resources:
               Action:
                 - dynamodb:PutItem
                 - dynamodb:UpdateItem
+                - dynamodb:GetItem
               Resource: !GetAtt AlertEventsTable.Arn
             - !If
               - UseSns

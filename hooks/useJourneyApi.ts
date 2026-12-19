@@ -16,6 +16,7 @@ export type HealthResponse = {
 };
 
 export type PreviewResponse = {
+  summary: { state: import("../rail.ts").RiskDisplayState };
   risk: RiskAssessment["risk"];
   bufferMinutes: number | null;
   arrivalBasis: RiskAssessment["arrivalBasis"];
@@ -33,13 +34,13 @@ export type PreviewResponse = {
 
 const API_BASE =
   (typeof import.meta !== "undefined" &&
-    (import.meta as { env?: Record<string, string | undefined> }).env
-      ?.VITE_API_BASE_URL?.replace(/\/+$/, "")) ||
+    (
+      import.meta as { env?: Record<string, string | undefined> }
+    ).env?.VITE_API_BASE_URL?.replace(/\/+$/, "")) ||
   "";
 
 export function useJourneyApi(trip: Trip, refreshKey: number) {
-  const isFileMode =
-    typeof location !== "undefined" && location.protocol === "file:";
+  const isFileMode = typeof location !== "undefined" && location.protocol === "file:";
 
   const [apiMode, setApiMode] = useState<ApiConnectionMode>(
     isFileMode ? "offline" : "connecting",
@@ -70,11 +71,17 @@ export function useJourneyApi(trip: Trip, refreshKey: number) {
     async function loadHealth() {
       try {
         const res = await fetch(`${API_BASE}/api/v1/health`, {
-          signal: controller.signal,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         });
         if (!res.ok) return;
         const data = (await res.json()) as HealthResponse;
-        setHealth(data);
+        if (
+          !controller.signal.aborted &&
+          Number.isInteger(data.defaultTransferMinutes) &&
+          data.defaultTransferMinutes >= 1 &&
+          data.defaultTransferMinutes <= 60
+        )
+          setHealth(data);
       } catch {
         // Preview request will surface connection fallback state.
       }
@@ -82,7 +89,7 @@ export function useJourneyApi(trip: Trip, refreshKey: number) {
 
     void loadHealth();
     return () => controller.abort();
-  }, [isFileMode]);
+  }, [isFileMode, refreshKey]);
 
   useEffect(() => {
     if (isFileMode) {
@@ -102,7 +109,7 @@ export function useJourneyApi(trip: Trip, refreshKey: number) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(trip),
-          signal: controller.signal,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
         });
         if (!res.ok) {
           let message = `API returned ${res.status}. Showing local demo calculation.`;
@@ -114,12 +121,37 @@ export function useJourneyApi(trip: Trip, refreshKey: number) {
           } catch {
             // Keep default HTTP status message.
           }
+          if (controller.signal.aborted) return;
           setApiMode("fallback");
           setPreviewState(null);
           setApiError(message);
           return;
         }
         const data = (await res.json()) as PreviewResponse;
+        if (controller.signal.aborted) return;
+        if (
+          !data?.assessment ||
+          typeof data.assessment.explanation !== "string" ||
+          ![
+            "Low",
+            "Medium",
+            "High",
+            "Uncertain",
+            "Cancelled",
+            "Insufficient data",
+          ].includes(data.summary?.state) ||
+          !Number.isInteger(data.requiredTransferMinutes) ||
+          (data.bufferMinutes !== null && !Number.isInteger(data.bufferMinutes)) ||
+          !Array.isArray(data.alternatives) ||
+          data.alternatives.some(
+            (a) =>
+              !a ||
+              typeof a.id !== "string" ||
+              !Number.isFinite(a.start) ||
+              !Number.isFinite(a.end),
+          )
+        )
+          throw Error("Invalid preview");
         setPreviewState({ key: tripKey, data });
         setApiMode("connected");
         setApiError("");

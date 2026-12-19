@@ -171,9 +171,7 @@ test("overnight and boundary validation", () => {
   assert.equal(time(r.departure), "00:20 +1");
 
   assert.doesNotThrow(() => assess({ ...example, walk: 1, delay: 0, hold: 0 }));
-  assert.doesNotThrow(() =>
-    assess({ ...example, walk: 60, delay: 240, hold: 240 }),
-  );
+  assert.doesNotThrow(() => assess({ ...example, walk: 60, delay: 240, hold: 240 }));
   assert.throws(() => assess({ ...example, first: "F101", next: "F909" }));
   assert.throws(() => scenario(example, "Nonexistent"));
 });
@@ -224,7 +222,10 @@ test("DemoTrainDataProvider catalogue, journey and train status", async () => {
   const nowMs = Date.parse("2026-12-19T07:00:00.000Z");
   const updatedAt = "2026-12-19T06:58:00.000Z";
   const journey = await provider.getJourney({ trip: example, updatedAt, nowMs });
-  assert.equal(journey.journeyId, makeJourneyId(example.first, example.next, example.date));
+  assert.equal(
+    journey.journeyId,
+    makeJourneyId(example.first, example.next, example.date),
+  );
   assert.equal(journey.isDemo, true);
   assert.equal(journey.assessment.risk, "HIGH");
   assert.equal(journey.alternatives[0].id, "F404");
@@ -265,7 +266,10 @@ test("DemoTrainDataProvider catalogue, journey and train status", async () => {
 
   await assert.rejects(
     () => provider.getTrainStatus("NOPE"),
-    (err) => err instanceof ProviderError && err.code === "NOT_FOUND" && err.statusCode === 404,
+    (err) =>
+      err instanceof ProviderError &&
+      err.code === "NOT_FOUND" &&
+      err.statusCode === 404,
   );
 });
 
@@ -299,7 +303,10 @@ test("DemoTrainDataProvider alternatives and journeyId parsing", async () => {
 
   await assert.rejects(
     () => provider.getAlternatives("bad-id"),
-    (err) => err instanceof ProviderError && err.code === "INVALID_INPUT" && err.statusCode === 422,
+    (err) =>
+      err instanceof ProviderError &&
+      err.code === "INVALID_INPUT" &&
+      err.statusCode === 422,
   );
 });
 
@@ -308,23 +315,41 @@ test("provider fault simulation, malformed validation and misconfiguration", asy
 
   await assert.rejects(
     () => provider.getTrainStatus("F101", { fault: "unavailable" }),
-    (err) => err instanceof ProviderError && err.code === "UNAVAILABLE" && err.statusCode === 503 && err.retryable,
+    (err) =>
+      err instanceof ProviderError &&
+      err.code === "UNAVAILABLE" &&
+      err.statusCode === 503 &&
+      err.retryable,
   );
   await assert.rejects(
     () => provider.getTrainStatus("F101", { fault: "rate_limited" }),
-    (err) => err instanceof ProviderError && err.code === "RATE_LIMITED" && err.statusCode === 429 && err.retryAfterSeconds === 60,
+    (err) =>
+      err instanceof ProviderError &&
+      err.code === "RATE_LIMITED" &&
+      err.statusCode === 429 &&
+      err.retryAfterSeconds === 60,
   );
   await assert.rejects(
     () => provider.getTrainStatus("F101", { fault: "timeout" }),
-    (err) => err instanceof ProviderError && err.code === "TIMEOUT" && err.statusCode === 504 && err.retryable,
+    (err) =>
+      err instanceof ProviderError &&
+      err.code === "TIMEOUT" &&
+      err.statusCode === 504 &&
+      err.retryable,
   );
   await assert.rejects(
     () => provider.getTrainStatus("F101", { fault: "malformed" }),
-    (err) => err instanceof ProviderError && err.code === "MALFORMED_RESPONSE" && err.statusCode === 502,
+    (err) =>
+      err instanceof ProviderError &&
+      err.code === "MALFORMED_RESPONSE" &&
+      err.statusCode === 502,
   );
   await assert.rejects(
     () => provider.getJourney({ trip: example, fault: "malformed" }),
-    (err) => err instanceof ProviderError && err.code === "MALFORMED_RESPONSE" && err.statusCode === 502,
+    (err) =>
+      err instanceof ProviderError &&
+      err.code === "MALFORMED_RESPONSE" &&
+      err.statusCode === 502,
   );
 
   assert.throws(
@@ -358,7 +383,10 @@ test("provider fault simulation, malformed validation and misconfiguration", asy
 
   assert.throws(
     () => resolveProvider("unconfigured-live-api"),
-    (err) => err instanceof ProviderError && err.code === "MISCONFIGURED" && err.statusCode === 503,
+    (err) =>
+      err instanceof ProviderError &&
+      err.code === "MISCONFIGURED" &&
+      err.statusCode === 503,
   );
 });
 
@@ -477,13 +505,9 @@ test("API v1 health, preview, train status, alternatives and legacy endpoints", 
   assert.ok(alts.options.length > 0);
 
   // Legacy /api/trains with query string & /api/assess
+  assert.equal((await testApi("/api/trains?foo=bar", "GET", "", "")).statusCode, 200);
   assert.equal(
-    (await testApi("/api/trains?foo=bar", "GET", "", "")).statusCode,
-    200,
-  );
-  assert.equal(
-    (await testApi("/api/assess", "POST", "", JSON.stringify(example)))
-      .statusCode,
+    (await testApi("/api/assess", "POST", "", JSON.stringify(example))).statusCode,
     200,
   );
   assert.ok(logs.length > 0);
@@ -512,8 +536,14 @@ test("logger redaction, bearer parsing, rate limiting and Lambda events", async 
     rateLimiter: new SimpleRateLimiter(2, 60_000),
     logger: createLogger(() => {}),
   });
-  assert.equal((await limitedApi("/api/v1/health", "GET", "", "", "ip1")).statusCode, 200);
-  assert.equal((await limitedApi("/api/v1/health", "GET", "", "", "ip1")).statusCode, 200);
+  assert.equal(
+    (await limitedApi("/api/v1/health", "GET", "", "", "ip1")).statusCode,
+    200,
+  );
+  assert.equal(
+    (await limitedApi("/api/v1/health", "GET", "", "", "ip1")).statusCode,
+    200,
+  );
   const blocked = await limitedApi("/api/v1/health", "GET", "", "", "ip1");
   assert.equal(blocked.statusCode, 429);
   assert.ok(Number(blocked.headers["retry-after"]) >= 1);
@@ -563,7 +593,11 @@ test("alert subscriptions API, unsubscribe auth and PII-safe logs", async () => 
         "/api/v1/alerts/subscriptions",
         "POST",
         "",
-        JSON.stringify({ email: "rider@example.com", threshold: "LOW", journey: example }),
+        JSON.stringify({
+          email: "rider@example.com",
+          threshold: "LOW",
+          journey: example,
+        }),
       )
     ).statusCode,
     422,
@@ -628,12 +662,7 @@ test("alert subscriptions API, unsubscribe auth and PII-safe logs", async () => 
   );
 
   // Valid unsubscribe via query token -> 200 and drops from active list
-  const delRes = await testApi(
-    created.unsubscribeUrl,
-    "DELETE",
-    "",
-    "",
-  );
+  const delRes = await testApi(created.unsubscribeUrl, "DELETE", "", "");
   assert.equal(delRes.statusCode, 200);
   assert.equal(JSON.parse(delRes.body).active, false);
   assert.equal((await store.listActiveSubscriptions()).length, 0);
@@ -700,7 +729,11 @@ test("alert monitor snapshots, duplicate suppression and error isolation", async
     failed: 0,
   });
   assert.equal(notifier.sent.length, 1);
-  assert.ok(await store.getJourneyStatus(makeJourneyId(example.first, example.next, example.date)));
+  assert.ok(
+    await store.getJourneyStatus(
+      makeJourneyId(example.first, example.next, example.date),
+    ),
+  );
 
   // Second pass suppresses duplicate HIGH alert.
   const second = await evaluateAlertSubscriptions({
@@ -748,6 +781,26 @@ test("alert monitor snapshots, duplicate suppression and error isolation", async
     `sub-med#${makeJourneyId("F101", "F202", example.date)}#MEDIUM`,
   );
   assert.equal(failedEvent?.deliveryStatus, "FAILED");
+  const retry = await evaluateAlertSubscriptions({ store, provider, notifier, logger });
+  assert.equal(retry.triggered, 1);
+  assert.equal(notifier.sent.at(-1).subscriptionId, "sub-med");
+  const run = async (mode, minute) =>
+    evaluateAlertSubscriptions({
+      store,
+      provider,
+      notifier,
+      logger,
+      subscription: {
+        ...(await store.getSubscription("sub-high")),
+        trip: scenario(example, mode),
+      },
+      nowMs: Date.parse("2026-12-19T08:00:00Z") + minute * 60000,
+    });
+  assert.equal((await run("Stale report", 0)).triggered, 0);
+  assert.equal((await run("Dense fog", 1)).suppressed, 1);
+  assert.equal((await run("On time", 2)).triggered, 0);
+  assert.equal((await run("Dense fog", 3)).triggered, 1);
+  assert.equal((await run("Dense fog", 4)).suppressed, 1);
 });
 
 test("DynamoAlertStore uses indexed GSI Query (no Scan) and conditional dedupe", async () => {
@@ -807,7 +860,7 @@ test("DynamoAlertStore uses indexed GSI Query (no Scan) and conditional dedupe",
   assert.equal(inserted, false);
   assert.equal(
     sentCommands[1].input.ConditionExpression,
-    "attribute_not_exists(eventKey)",
+    "attribute_not_exists(eventKey) OR deliveryStatus = :failed",
   );
 });
 

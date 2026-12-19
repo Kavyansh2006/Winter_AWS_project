@@ -46,8 +46,7 @@ export function SavedJourneysDialog({
 
       {!saved.length ? (
         <p className="inline-note">
-          Use the Save button in Journey details on the Dashboard to bookmark a
-          trip.
+          Use the Save button in Journey details on the Dashboard to bookmark a trip.
         </p>
       ) : (
         <ul className="saved-list">
@@ -55,7 +54,10 @@ export function SavedJourneysDialog({
             const first = inbound.find((x) => x.id === item.first);
             const next = outgoing.find((x) => x.id === item.next);
             return (
-              <li className="saved-item" key={`${item.first}-${item.next}-${item.date}-${idx}`}>
+              <li
+                className="saved-item"
+                key={`${item.first}-${item.next}-${item.date}-${idx}`}
+              >
                 <button
                   type="button"
                   className="saved-load"
@@ -91,12 +93,14 @@ export function SavedJourneysDialog({
 
 type HelpDialogProps = {
   dialogRef: React.RefObject<HTMLDialogElement | null>;
+  staleSeconds: number;
   onOpenDataStatus: () => void;
   onClose: () => void;
 };
 
 export function HelpDialog({
   dialogRef,
+  staleSeconds,
   onOpenDataStatus,
   onClose,
 }: HelpDialogProps) {
@@ -123,21 +127,20 @@ export function HelpDialog({
       </div>
       <div className="help-copy">
         <p>
-          Choose <strong>Plan journey</strong> or <strong>Edit</strong> to pick
-          two connecting demo trains and adjust walking time or delays.{" "}
-          <strong>Run replay</strong> cycles through fog delays, a stale
-          reporting gap and recovery over roughly six minutes. Stop replay to
-          edit.
+          Choose <strong>Plan journey</strong> or <strong>Edit</strong> to pick two
+          connecting demo trains and adjust walking time or delays.{" "}
+          <strong>Run replay</strong> cycles through fog delays, a stale reporting gap
+          and recovery over roughly six minutes. Stop replay to edit.
         </p>
         <p>
-          The PRD §5 baseline deducts walking time plus 3 minutes for boarding
-          (or a disclosed 15-minute default when station transfer time is
-          unknown). 0 minutes or less is High risk, 1–19 Medium, and 20 or more
-          Low. Missing essential timing returns Insufficient data.
+          The PRD §5 baseline deducts walking time plus 3 minutes for boarding (or a
+          disclosed 15-minute default when station transfer time is unknown). 0 minutes
+          or less is High risk, 1–19 Medium, and 20 or more Low. Missing essential
+          timing returns Insufficient data.
         </p>
         <p>
-          Reports expire after 10 minutes. All trains, platform numbers and
-          delays are fictional. FogRoute cannot book or modify tickets.
+          Reports expire after {staleSeconds / 60} minutes. All trains, platform numbers
+          and delays are fictional. FogRoute cannot book or modify tickets.
         </p>
         <button
           type="button"

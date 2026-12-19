@@ -198,7 +198,9 @@ export type MonitorSummary = {
   };
 };
 
-export async function monitor(logger: Logger = createLogger()): Promise<MonitorSummary> {
+export async function monitor(
+  logger: Logger = createLogger(),
+): Promise<MonitorSummary> {
   const alertSummary = process.env.ALERT_SUBSCRIPTIONS_TABLE
     ? await evaluateAlertSubscriptions({
         store: getDefaultAlertStore(),
@@ -240,9 +242,7 @@ export async function monitor(logger: Logger = createLogger()): Promise<MonitorS
     );
     const items = (batch.Items || []) as Watch[];
     checked += items.length;
-    const settled = await Promise.allSettled(
-      items.map((w) => advanceWatch(w, logger)),
-    );
+    const settled = await Promise.allSettled(items.map((w) => advanceWatch(w, logger)));
     for (const outcome of settled) {
       if (outcome.status === "fulfilled") {
         if (outcome.value) advanced += 1;
@@ -250,9 +250,7 @@ export async function monitor(logger: Logger = createLogger()): Promise<MonitorS
         failed += 1;
         logger.error("watch.monitor_item_failed", {
           reason:
-            outcome.reason instanceof Error
-              ? outcome.reason.message
-              : "unknown error",
+            outcome.reason instanceof Error ? outcome.reason.message : "unknown error",
         });
       }
     }
@@ -304,7 +302,10 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
   }
 
   function getNotifier(): AlertNotifier {
-    return options.notifier ?? resolveNotifier(process.env.ALERT_SENDER_MODE || "mock", logger);
+    return (
+      options.notifier ??
+      resolveNotifier(process.env.ALERT_SENDER_MODE || "mock", logger)
+    );
   }
 
   return async function handleApi(
@@ -383,10 +384,7 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
         }
         const obj = parseJsonObject(body);
         const trip = parseTripPayload(obj);
-        const fault = parseProviderFault(
-          searchParams.get("fault"),
-          provider.isDemo,
-        );
+        const fault = parseProviderFault(searchParams.get("fault"), provider.isDemo);
         const updatedAt = searchParams.get("updatedAt") || undefined;
         const lookup = await provider.getJourney({
           trip,
@@ -442,10 +440,7 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
           );
         }
         const trainId = decodeURIComponent(trainMatch[1]);
-        const fault = parseProviderFault(
-          searchParams.get("fault"),
-          provider.isDemo,
-        );
+        const fault = parseProviderFault(searchParams.get("fault"), provider.isDemo);
         const delayMinutes = parseOptionalInt(
           searchParams.get("delayMinutes"),
           "delayMinutes",
@@ -472,10 +467,7 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
           );
         }
         const journeyId = decodeURIComponent(altMatch[1]);
-        const fault = parseProviderFault(
-          searchParams.get("fault"),
-          provider.isDemo,
-        );
+        const fault = parseProviderFault(searchParams.get("fault"), provider.isDemo);
         const delayMinutes = parseOptionalInt(
           searchParams.get("delayMinutes"),
           "delayMinutes",
@@ -513,6 +505,41 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
         return jsonResponse(lookup, 200, cors);
       }
 
+      // A capability-scoped local simulation, never a public mail relay.
+      const check = /^\/api\/v1\/alerts\/subscriptions\/([^/]+)\/demo-check$/.exec(
+        pathname,
+      );
+      if (check && method === "POST" && provider.isDemo) {
+        const store = getAlertStore();
+        const notifier = getNotifier();
+        if (!(store instanceof MemoryAlertStore) || notifier.mode !== "mock")
+          return jsonResponse({ error: "Local simulation only" }, 404, cors);
+        const sub = await store.getSubscription(check[1]);
+        if (!sub?.active || !verifySecretHash(token, sub.unsubscribeTokenHash))
+          return jsonResponse({ error: "Session unavailable" }, 404, cors);
+        const trip = parseTripPayload(parseJsonObject(body));
+        if (makeJourneyId(trip.first, trip.next, trip.date) !== sub.journeyKey)
+          return jsonResponse({ error: "Journey mismatch" }, 422, cors);
+        const summary = await evaluateAlertSubscriptions({
+          store,
+          provider,
+          notifier,
+          logger,
+          defaultTransferMinutes,
+          subscription: { ...sub, trip },
+        });
+        if (summary.failed) return jsonResponse({ error: "Check failed" }, 503, cors);
+        const assessment = assess(trip, { defaultTransferMinutes }).assessment;
+        return jsonResponse(
+          {
+            ...summary,
+            risk: assessment.risk,
+            unknown: assessment.risk === "INSUFFICIENT_DATA",
+          },
+          200,
+          cors,
+        );
+      }
       // POST /api/v1/alerts/subscriptions
       if (pathname === "/api/v1/alerts/subscriptions") {
         if (method !== "POST") {
@@ -528,14 +555,9 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
           throw new ValidationError("Please provide a valid email address.", 422);
         }
         const rawThreshold =
-          typeof obj.threshold === "string"
-            ? obj.threshold.trim().toUpperCase()
-            : "";
+          typeof obj.threshold === "string" ? obj.threshold.trim().toUpperCase() : "";
         if (rawThreshold !== "HIGH" && rawThreshold !== "MEDIUM") {
-          throw new ValidationError(
-            "Alert threshold must be HIGH or MEDIUM.",
-            422,
-          );
+          throw new ValidationError("Alert threshold must be HIGH or MEDIUM.", 422);
         }
         const threshold: AlertThreshold = rawThreshold;
         const tripSource =
@@ -569,8 +591,8 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
           lastAlertKey: null,
           lastCheckedAt: null,
         };
-        await getAlertStore().createSubscription(record);
         const notifier = getNotifier();
+        await getAlertStore().createSubscription(record);
         logger.info("alert.subscription_created", {
           subscriptionId,
           journeyKey,
@@ -673,7 +695,10 @@ export function createApiHandler(options: ApiHandlerOptions = {}) {
       }
 
       // Legacy: POST /api/assess & POST /api/watch
-      if (method === "POST" && (pathname === "/api/watch" || pathname === "/api/assess")) {
+      if (
+        method === "POST" &&
+        (pathname === "/api/watch" || pathname === "/api/assess")
+      ) {
         const obj = parseJsonObject(body);
         const t = parseTripPayload(obj);
         if (pathname === "/api/assess") {
@@ -844,8 +869,7 @@ export async function handler(event: Record<string, any>) {
       headers: {
         "content-type": contentTypeForPath(pathname),
         "x-content-type-options": "nosniff",
-        "cache-control":
-          pathname === "/" ? "no-store" : "public, max-age=86400",
+        "cache-control": pathname === "/" ? "no-store" : "public, max-age=86400",
       },
     };
   }

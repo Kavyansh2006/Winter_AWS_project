@@ -23,11 +23,13 @@ export type LocalSubscriptionRef = {
 
 const API_BASE =
   (typeof import.meta !== "undefined" &&
-    (import.meta as { env?: Record<string, string | undefined> }).env
-      ?.VITE_API_BASE_URL?.replace(/\/+$/, "")) ||
+    (
+      import.meta as { env?: Record<string, string | undefined> }
+    ).env?.VITE_API_BASE_URL?.replace(/\/+$/, "")) ||
   "";
 
 type AlertsViewProps = {
+  alertStatus: Record<string, string>;
   trip: Trip;
   history: string[];
   muted: boolean;
@@ -39,6 +41,7 @@ type AlertsViewProps = {
 };
 
 export function AlertsView({
+  alertStatus,
   trip,
   history,
   muted,
@@ -55,8 +58,7 @@ export function AlertsView({
   const [formMessage, setFormMessage] = useState("");
   const [formError, setFormError] = useState("");
 
-  const isFileMode =
-    typeof location !== "undefined" && location.protocol === "file:";
+  const isFileMode = typeof location !== "undefined" && location.protocol === "file:";
   const first = inbound.find((x) => x.id === trip.first);
   const next = outgoing.find((x) => x.id === trip.next);
   const notificationsSupported =
@@ -76,9 +78,25 @@ export function AlertsView({
       );
       return;
     }
+    if (subscriptions.length >= 20) {
+      setFormError("Remove a subscription before adding another.");
+      return;
+    }
     const cleanEmail = email.trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
       setFormError("Enter a valid email address to subscribe.");
+      return;
+    }
+    if (
+      subscriptions.some(
+        (s) =>
+          s.journeyKey === [trip.first, trip.next, trip.date].join("-") &&
+          s.threshold === threshold,
+      )
+    ) {
+      setFormError(
+        "This journey already has that threshold on this device. Unsubscribe before replacing it.",
+      );
       return;
     }
     setSubmitting(true);
@@ -138,6 +156,7 @@ export function AlertsView({
         `${API_BASE}/api/v1/alerts/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
         {
           method: "DELETE",
+          signal: AbortSignal.timeout(8000),
           headers: { Authorization: "Bearer " + sub.unsubscribeToken },
         },
       );
@@ -164,13 +183,15 @@ export function AlertsView({
         <div>
           <span className="pill pill--demo">
             <Bell aria-hidden="true" />
-            Alert API active · Local demo uses MockNotifier
+            {isFileMode
+              ? "Offline · Browser alerts only"
+              : "Demo alerts · No passenger email delivery"}
           </span>
           <h1>Alerts &amp; notification history</h1>
           <p>
-            Subscribe to risk-threshold alerts for the selected journey, manage
-            active subscriptions with one-click unsubscribe, or enable browser
-            notifications while this tab stays open.
+            Subscribe to risk-threshold alerts for the selected journey, manage active
+            subscriptions with one-click unsubscribe, or enable browser notifications
+            while this tab stays open.
           </p>
         </div>
       </section>
@@ -187,21 +208,25 @@ export function AlertsView({
           <p className="card-lead">
             Selected journey:{" "}
             <strong>
-              {first?.from ?? trip.first} → {next?.to ?? trip.next} ({trip.first}{" "}
-              → {trip.next}, {trip.date})
+              {first?.from ?? trip.first} → {next?.to ?? trip.next} ({trip.first} →{" "}
+              {trip.next}, {trip.date})
             </strong>
-            . Your email is used solely for alerts on this journey and masked in
-            logs. Local dev runs with <code>MockNotifier</code> (no real emails
-            sent externally).
+            . For this simulation, use a test address such as passenger@example.test.
+            Local alerts are checked when the selected trip changes while this tab is
+            open. No email is sent.
           </p>
-          <form className="form-stack" onSubmit={(e) => void handleSubscribe(e)} noValidate>
+          <form
+            className="form-stack"
+            onSubmit={(e) => void handleSubscribe(e)}
+            noValidate
+          >
             <label className="field-label" htmlFor="alert-email-input">
               Email address
               <input
                 id="alert-email-input"
                 className="field-input"
                 type="email"
-                placeholder="you@example.com"
+                placeholder="passenger@example.test"
                 disabled={submitting || isFileMode}
                 value={email}
                 onChange={(e) => {
@@ -271,7 +296,10 @@ export function AlertsView({
                         {sub.journeyKey} · {sub.threshold} threshold
                       </strong>
                       <small>
-                        {sub.maskedEmail} · delivery: {sub.deliveryMode}
+                        {sub.maskedEmail} · {sub.deliveryMode}
+                        <span role="status" style={{ display: "block" }}>
+                          {alertStatus[sub.subscriptionId]}
+                        </span>
                       </small>
                     </div>
                     <button
@@ -310,8 +338,8 @@ export function AlertsView({
             </span>
           </div>
           <p className="card-lead">
-            Browser notifications fire locally when risk level changes while
-            FogRoute stays open. Permission: <strong>{permission}</strong>.
+            Browser notifications fire locally when risk level changes while FogRoute
+            stays open. Permission: <strong>{permission}</strong>.
           </p>
           <button
             type="button"
@@ -326,26 +354,22 @@ export function AlertsView({
           <div className="card-head">
             <h2>Risk-change history</h2>
             {history.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={onClearHistory}
-              >
+              <button type="button" className="btn btn-ghost" onClick={onClearHistory}>
                 <Trash2 aria-hidden="true" />
                 Clear
               </button>
             )}
           </div>
           <p className="card-lead">
-            Saved locally on this device (latest 30 changes). Cloud-synced user
-            history is not implemented in this version.
+            Saved locally on this device (latest 30 changes). Cloud-synced user history
+            is not implemented in this version.
           </p>
           {!history.length ? (
             <div className="empty-state">
               <Bell aria-hidden="true" />
               <p>
-                No risk changes recorded yet. Switch scenarios or run a replay
-                on the Dashboard to generate updates.
+                No risk changes recorded yet. Switch scenarios or run a replay on the
+                Dashboard to generate updates.
               </p>
             </div>
           ) : (

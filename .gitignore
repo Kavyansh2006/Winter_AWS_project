@@ -11,3 +11,6 @@ infra/samconfig.toml
 .aws/
 .DS_Store
 FogRoute.html
+
+test-results/
+playwright-report/

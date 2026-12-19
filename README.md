@@ -17,6 +17,14 @@ npm run dev
 
 Open `http://localhost:5173`. Keep the terminal running; press `Ctrl+C` to stop. On Windows PowerShell, use `npm.cmd` if execution policy blocks `npm`.
 
+### Test the entire local release
+
+Install Google Chrome and run `npm ci` followed by `npm run verify`. This runs the Node tests, type-checks the project, builds the web, Lambda and standalone artifacts and exercises them in headless Chrome. Keep port 5187 free. Use a clean local environment with no cloud table settings and no custom VITE_API_BASE_URL. For a bundled Chromium installation run `npx playwright install chromium` and set PW_BROWSER=chromium before testing.
+
+For a manual test, start the dev server, open Alerts with Dense fog selected and use passenger@example.test. Check the simulated alert, reload to verify duplicate suppression, switch to On time and then back to Dense fog to see a new warning. Unsubscribe before finishing. In local development this uses an authenticated demo check for the selected trip while the page is open. Restarting the server clears the in-memory subscriptions. No email is delivered. The hosted monitor evaluates the saved scenario, and a live provider is still needed to track actual train changes.
+
+The package test intercepts requests to an isolated test origin and passes API Gateway v2 events into the compiled Lambda code. It never deploys or calls AWS. To validate the template with the AWS SAM CLI, run `sam validate --lint --region ap-southeast-2 --template-file infra/template.yaml`. The current template is infra/template.yaml. Disregard stack.json from older builds.
+
 ### Scripts
 
 | Command | Purpose |
@@ -39,7 +47,7 @@ Open `http://localhost:5173`. Keep the terminal running; press `Ctrl+C` to stop.
    - **Home:** Quick scenario shortcuts and device-local recent checks.
    - **Alerts:** Subscribe with an email and risk threshold (`POST /api/v1/alerts/subscriptions`), view masked active subscriptions, unsubscribe with one click (`DELETE /api/v1/alerts/subscriptions/{id}`), and optionally enable browser notifications. Local dev uses **`MockNotifier`** (no external emails sent).
    - **Data status:** Inspect live API health (`/api/v1/health`), active provider, staleness cutoff, risk rules, and what is live vs. simulated vs. unsupported.
-6. **Replay mode:** Click **Run replay** to cycle through scenarios (~1 step/min) via `/api/watch` (or local clock inside `FogRoute.html`).
+6. **Replay mode:** Click **Run replay** to cycle through scenarios (~1 step/min) via `/api/watch` in local development. Production and standalone builds use a browser clock.
 
 ## Architecture
 
@@ -95,7 +103,7 @@ FogRoute has **not** been deployed to AWS in this repository. Before deploying:
 1. **Set an AWS Budgets billing alarm** (e.g., \$5–\$10/month) and verify region & free-tier eligibility. API Gateway, Lambda, DynamoDB, Amplify, CloudWatch Logs, and SNS/SES may incur charges.
 2. **Backend (AWS SAM):** [infra/template.yaml](infra/template.yaml) deploys:
    - HTTP API Gateway v2 with stage throttling (`10 req/s`, burst `20`).
-   - Two separate zip-packaged Lambdas (`dist-lambda/api`, `dist-lambda/monitor`, `nodejs22.x`) with **separate least-privilege IAM roles** — replacing the earlier inline `Code.ZipFile` approach that exceeded CloudFormation's `4,096`-byte limit.
+   - Two separate zip-packaged Lambdas (`dist-lambda/api`, `dist-lambda/monitor`, `nodejs22.x`) with **separate least-privilege IAM roles** — replacing the earlier inline Lambda package.
    - Three on-demand DynamoDB tables with SSE & PITR: `JourneyStatus` (TTL), `AlertSubscriptions` (`ActiveAlertsIndex` sparse GSI — **no table `Scan`**), and `AlertEvents` (TTL + conditional dedupe).
    - EventBridge schedule (`rate(5 minutes)` default) invoking `MonitorFunction`.
    - CloudWatch LogGroups (`7`-day retention) & Lambda error alarms.
@@ -125,6 +133,6 @@ Work on feature branches (`feature/*`) and open Pull Requests into `main`. Never
 - Railway schedules are fictional sample data for 5 stations (`Kanpur Central`, `Lucknow`, `New Delhi`, `Agra Cantt`, `Prayagraj`).
 - Legacy `/api/watch` replay uses an in-memory `Map` locally (or optional `TABLE` env var) and resets on server restart; `infra/template.yaml` scopes cloud deployment to `/api/v1/*` + legacy `/api/trains` & `/api/assess`.
 - Build/backend packages remain in `dependencies` in `package.json` to stay synchronized with the existing lockfile; moving them to `devDependencies` with lockfile regeneration is a safe cleanup task.
-- Automated Playwright E2E tests are not yet configured in CI.
+- Run the Playwright suite locally with npm run verify. A deployed AWS smoke test and real email delivery verification remain outstanding.
 
 Verify schedules, platforms, and tickets directly with [Indian Railways enquiry](https://enquiry.indianrail.gov.in/).
