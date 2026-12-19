@@ -1,5 +1,7 @@
 # FogRoute
 
+[Run, verify and deploy the tested release on AWS](DEPLOY.md)
+
 A responsive **winter rail connection assistant** for two-leg journeys. Test how arrival delays, platform walking time, departure holds, stale reports, and missing timings affect a connection — with explainable rule-based risk, ranked alternatives, alert subscriptions with duplicate suppression, and deployable AWS SAM infrastructure.
 
 > **Important disclaimer:** All train numbers, names, stations, schedules, delays, and platforms in demo mode are **fictional sample data**. FogRoute is a decision-support tool; it does not book tickets, guarantee connections, replace official announcements, or claim live railway status without a permitted, verified API.
