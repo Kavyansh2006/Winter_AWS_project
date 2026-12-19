@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
-import type { StationWeatherSnapshot } from "../providers/weatherProvider.ts";
+import {
+  createWeatherService,
+  type StationWeatherSnapshot,
+} from "../providers/weatherProvider.ts";
 
 const API_BASE =
   (typeof import.meta !== "undefined" &&
     (import.meta as { env?: Record<string, string | undefined> }).env
       ?.VITE_API_BASE_URL?.replace(/\/+$/, "")) ||
   "";
+
+const directWeatherService = createWeatherService();
 
 export function useStationWeather(station: string) {
   const isFileMode =
@@ -14,7 +19,7 @@ export function useStationWeather(station: string) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (isFileMode || !station) {
+    if (!station) {
       setWeather(null);
       setLoading(false);
       return;
@@ -25,19 +30,27 @@ export function useStationWeather(station: string) {
 
     async function load() {
       try {
-        const res = await fetch(
-          `${API_BASE}/api/v1/stations/${encodeURIComponent(station)}/weather`,
-          { signal: controller.signal },
-        );
-        if (!res.ok) {
-          setWeather(null);
-          return;
+        if (!isFileMode) {
+          const res = await fetch(
+            `${API_BASE}/api/v1/stations/${encodeURIComponent(station)}/weather`,
+            { signal: controller.signal },
+          );
+          if (res.ok) {
+            const data = (await res.json()) as StationWeatherSnapshot;
+            if (!controller.signal.aborted) setWeather(data);
+            return;
+          }
         }
-        const data = (await res.json()) as StationWeatherSnapshot;
-        setWeather(data);
+        // Public CORS-enabled fallback when backend is absent (e.g. file:// or static preview).
+        const direct = await directWeatherService.getStationWeather(station);
+        if (!controller.signal.aborted) setWeather(direct);
       } catch {
-        if (!controller.signal.aborted) {
-          setWeather(null);
+        if (controller.signal.aborted) return;
+        try {
+          const direct = await directWeatherService.getStationWeather(station);
+          if (!controller.signal.aborted) setWeather(direct);
+        } catch {
+          if (!controller.signal.aborted) setWeather(null);
         }
       } finally {
         if (!controller.signal.aborted) {

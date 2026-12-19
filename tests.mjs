@@ -40,6 +40,16 @@ import {
   createWeatherService,
   describeWeatherCode,
 } from "./providers/weatherProvider.ts";
+import {
+  findConnectingPairs,
+  formatMinutesDelta,
+  getAvailableOrigins,
+  getDestinationsForOrigin,
+} from "./shared/routes.ts";
+import {
+  decodeTripFromSearch,
+  encodeTripToSearch,
+} from "./shared/tripUrl.ts";
 
 test("PRD §5 risk thresholds (<=0 High, 1–19 Medium, >=20 Low)", () => {
   assert.deepEqual(
@@ -897,4 +907,48 @@ test("live station weather provider caches, validates, and falls back honestly",
     (await testApi("/api/v1/stations/Nowhere/weather", "GET", "", "")).statusCode,
     404,
   );
+});
+
+test("shareable trip URL codec round-trips valid trips and rejects bad input", () => {
+  const trip = { ...example, useDefaultTransfer: true };
+  const query = encodeTripToSearch(trip);
+  assert.deepEqual(decodeTripFromSearch(query), trip);
+
+  assert.equal(decodeTripFromSearch(""), null);
+  assert.equal(decodeTripFromSearch("?first=F101"), null);
+  assert.equal(
+    decodeTripFromSearch(
+      "?first=F101&next=F606&date=2026-12-19&walk=12&delay=24&hold=0&mode=Dense+fog",
+    ),
+    null,
+  );
+  assert.equal(
+    decodeTripFromSearch(
+      "?first=F101&next=F202&date=2026-12-19&walk=abc&delay=0&hold=0&mode=On+time",
+    ),
+    null,
+  );
+  assert.equal(
+    decodeTripFromSearch(
+      "?first=F101&next=F202&date=2026-12-19&walk=12&delay=0&hold=0&mode=FakeMode",
+    ),
+    null,
+  );
+});
+
+test("origin-destination route finder and arrival delta formatting", () => {
+  const origins = getAvailableOrigins();
+  assert.ok(origins.includes("Prayagraj") && origins.includes("New Delhi"));
+  assert.deepEqual(getDestinationsForOrigin("Prayagraj"), ["Lucknow"]);
+  assert.ok(getDestinationsForOrigin("New Delhi").includes("Kanpur Central"));
+
+  const pairs = findConnectingPairs("Prayagraj", "Lucknow");
+  assert.ok(pairs.some((p) => p.first.id === "F101" && p.next.id === "F202"));
+  assert.ok(pairs.some((p) => p.first.id === "F104" && p.next.id === "F808"));
+  assert.ok(!pairs.some((p) => p.first.id === "F101" && p.next.id === "F909"));
+
+  assert.equal(formatMinutesDelta(0), "Same time");
+  assert.equal(formatMinutesDelta(25), "+25 min later");
+  assert.equal(formatMinutesDelta(70), "+1h 10m later");
+  assert.equal(formatMinutesDelta(-15), "15 min earlier");
 });
