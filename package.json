@@ -12,7 +12,8 @@
     "build": "npm run build:web && npm run build:lambda && npm run build:offline",
     "format:check": "prettier --check .",
     "test:e2e": "playwright test",
-    "verify": "npm test && npm run build && npm run test:e2e"
+    "verify": "npm test && npm run build && npm run test:e2e",
+    "build:console": "npm run build && node console-build.mjs"
   },
   "repository": {
     "type": "git",

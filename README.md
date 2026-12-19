@@ -136,3 +136,7 @@ Work on feature branches (`feature/*`) and open Pull Requests into `main`. Never
 - Run the Playwright suite locally with npm run verify. A deployed AWS smoke test and real email delivery verification remain outstanding.
 
 Verify schedules, platforms, and tickets directly with [Indian Railways enquiry](https://enquiry.indianrail.gov.in/).
+
+## Single-file AWS console deployment
+
+With a clean VITE_API_BASE_URL, run `npm run build:console` and `sam validate --lint --region ap-southeast-2 --template-file FogRoute-Sydney.yaml`. Upload the generated SAM template to CloudFormation in Sydney. This variant serves the compiled site and API from the same API Gateway endpoint. No Amplify domain or CORS configuration is needed. The default mock delivery mode does not send email. The generated file is ignored by Git. Review the stack permissions and service costs before creation. Verify the ApiEndpoint output and its /api/v1/health route after creation. Remove the demo stack after judging and check for retained data and uploaded template files.
