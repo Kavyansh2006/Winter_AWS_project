@@ -166,3 +166,23 @@ Work on feature branches (`feature/*`) and open Pull Requests into `main`. Never
 - Automated Playwright E2E tests are not yet configured in CI.
 
 Verify schedules, platforms, and tickets directly with [Indian Railways enquiry](https://enquiry.indianrail.gov.in/).
+
+## Sydney console deployment
+
+For a small demo with one HTTPS origin, use Node 24 and run the following from the repo root.
+
+```sh
+npm ci
+npm test
+npm run build:console
+npm run verify
+sam validate --lint --region ap-southeast-2 --template-file FogRoute-Sydney.yaml
+```
+
+The last check requires SAM CLI. The generated YAML embeds the web assets with the API Lambda and omits the separate S3 website and CloudFront resources. The scheduled monitor and DynamoDB tables remain. Train data is simulated and alerts use mock delivery by default. Production replay uses the browser clock so it works across Lambda instances.
+
+1. Check account activation, budget alerts and the Sydney region. Usage can incur charges.
+2. In CloudFormation, check existing stacks before creating `fogroute-sydney`. Update an existing inline stack if present. Do not apply this variant to an existing CloudFront deployment without reviewing resource removals.
+3. Upload `FogRoute-Sydney.yaml` as a template file. Keep the demo defaults, review the IAM roles and resource changes, then deploy.
+4. After completion, open `ApiEndpoint` in Outputs. Run `node smoke.mjs https://YOUR-API-HOST` with that origin to check the web assets, health, risk, alternatives and overnight trips.
+5. When retiring the demo, export any required data before deleting the stack. Review retained resources and uploaded template files for ongoing charges.

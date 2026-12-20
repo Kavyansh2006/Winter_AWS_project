@@ -3,16 +3,22 @@ import { offlineReplay } from "../portable.ts";
 import type { Trip } from "../rail.ts";
 import { ApiRequestError, type WatchResponse } from "../components/types.ts";
 
+const useBrowserClock =
+  location.protocol === "file:" ||
+  import.meta.env.PROD ||
+  Boolean(import.meta.env.VITE_API_BASE_URL);
+
 async function callWatchApi(
   method: "GET" | "POST" | "DELETE",
   body?: Trip,
   token = "",
 ): Promise<WatchResponse | { done: true }> {
-  if (location.protocol === "file:") {
+  if (useBrowserClock) {
     return offlineReplay(method, body);
   }
   const res = await fetch("/api/watch", {
     method,
+    signal: AbortSignal.timeout(8000),
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: "Bearer " + token } : {}),
@@ -91,7 +97,7 @@ export function useWatchReplay({
           );
           return;
         }
-        if (location.protocol === "file:") {
+        if (useBrowserClock) {
           onTokenRef.current("");
           onErrorRef.current(
             "Offline replay session was cleared. Click Run replay to start again.",

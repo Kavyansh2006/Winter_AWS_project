@@ -11,3 +11,5 @@ infra/samconfig.toml
 .aws/
 .DS_Store
 FogRoute.html
+FogRoute-Sydney.yaml
+test-results/
