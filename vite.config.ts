@@ -3,6 +3,7 @@ import { MAX_BODY_BYTES, extractBearerToken } from "./backend/http.ts";
 import { api } from "./server.ts";
 
 export default defineConfig({
+  base: "./",
   plugins: [
     {
       name: "local-api",

@@ -10,6 +10,7 @@
     "build:lambda": "node package.mjs",
     "build:offline": "node bundle.mjs",
     "build": "npm run build:web && npm run build:lambda && npm run build:offline",
+    "verify": "node scripts/verify-release.mjs",
     "format:check": "prettier --check ."
   },
   "repository": {

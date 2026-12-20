@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const html = readFileSync("dist/index.html", "utf8");
 const readAsset = (assetPath) => {
-  const normalized = assetPath.startsWith("/") ? assetPath.slice(1) : assetPath;
+  const normalized = assetPath.replace(/^\.?\//, "");
   return readFileSync(`dist/${normalized}`, "utf8");
 };
 
