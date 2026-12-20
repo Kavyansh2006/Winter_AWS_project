@@ -28,6 +28,9 @@ Open `http://localhost:5173`. Keep the terminal running; press `Ctrl+C` to stop.
 | `npm run build:web` | Frontend production build only (`dist/`) — used by AWS Amplify |
 | `npm run build:lambda` | Build separate `api` and `monitor` Lambda bundles (`dist-lambda/`) |
 | `npm run build:offline` | Inline web assets into standalone `FogRoute.html` |
+| `npm run verify` | Release gate: artifact budgets, leak scan, and compiled Lambda smoke test |
+
+See [SUBMISSION.md](SUBMISSION.md) for the hackathon submission dossier, demo script, and one-command AWS deployment scripts (`scripts/deploy-aws.ps1` / `scripts/deploy-aws.sh`).
 
 ## Try the Demo
 
