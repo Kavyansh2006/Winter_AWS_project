@@ -13,3 +13,4 @@ infra/samconfig.toml
 FogRoute.html
 FogRoute-Sydney.yaml
 test-results/
+FogRoute-Mumbai.yaml

@@ -4,6 +4,26 @@ A responsive **winter rail connection assistant** for two-leg journeys. Test how
 
 > **Important disclaimer:** All train numbers, names, stations, schedules, delays, and platforms in demo mode are **fictional sample data**. FogRoute is a decision-support tool; it does not book tickets, guarantee connections, replace official announcements, or claim live railway status without a permitted, verified API.
 
+## Winter Hacks deployment in Mumbai
+
+[Open FogRoute](https://2yfd2smob5.execute-api.ap-south-1.amazonaws.com/) · [Check the API](https://2yfd2smob5.execute-api.ap-south-1.amazonaws.com/api/v1/health) · [Read the project writeup](WINTER-HACKS.md)
+
+This release uses a single API Gateway origin for the UI and API. It has no Amplify dependency. Select Dense fog to see a missed transfer and F404, then Stale report to see how missing updates affect advice. Railway data and delivery are simulated. Use sample addresses only.
+
+To reproduce the package with Node 24, run the following from this branch.
+
+```sh
+npm ci
+npm test
+npm run build:mumbai
+npm run verify
+sam validate --lint --region ap-south-1 --template-file FogRoute-Mumbai.yaml
+node smoke.mjs https://2yfd2smob5.execute-api.ap-south-1.amazonaws.com
+```
+
+The last command checks the deployed site without creating subscriptions. SAM CLI is needed for template validation. The build generates the Sydney baseline locally before producing the Mumbai template. Deploy only the Mumbai file. For changes, review a change set for the existing stack `fogroute-mumbai` in ap-south-1. Retain its BudgetEmail and demo defaults. The stack includes account-wide monthly cost notifications above USD 0.10 and USD 1 before credits, an API rate of four requests per second with burst capacity of 20, and a five-minute EventBridge schedule. Alerts can be delayed and do not stop usage. Retiring the stack removes its budget and can delete stored data. Check retained resources and template uploads afterward.
+
+
 ## Quick Start (Clean Clone)
 
 Install Git and **Node.js 22.18+ LTS** (see [.nvmrc](.nvmrc)). No AWS account, API keys, or `.env` file are required to run locally.
