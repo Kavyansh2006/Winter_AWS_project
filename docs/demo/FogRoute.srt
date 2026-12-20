@@ -1,0 +1,91 @@
+1
+00:00:00,000 --> 00:00:08,150
+Kanpur Central. Your train gets in at six twenty-four. The next one leaves
+at six thirty-five.
+
+2
+00:00:08,200 --> 00:00:13,600
+Eleven minutes. Can you make it to the other platform with your luggage?
+
+3
+00:00:13,650 --> 00:00:20,600
+We're Team ByteForge. We built FogRoute to answer that question before you
+reach the station.
+
+4
+00:00:20,650 --> 00:00:28,400
+Let's plan a trip from Prayagraj to Lucknow, changing at Kanpur. I'm using
+our demo timetable.
+
+5
+00:00:28,450 --> 00:00:36,800
+I pick the Sangam Express, then the Awadh Express. For the walk between
+platforms, I'll allow twelve minutes.
+
+6
+00:00:36,850 --> 00:00:46,850
+On time, I get thirty-five minutes to change. Take away the walk and three
+minutes for boarding. I've got twenty minutes to spare.
+
+7
+00:00:46,900 --> 00:00:52,850
+Now I'll switch to dense fog. The first train slips by twenty-four
+minutes.
+
+8
+00:00:52,900 --> 00:01:03,350
+Here's the catch. Those eleven minutes look fine on a timetable. But my
+transfer takes fifteen. I'm four minutes short.
+
+9
+00:01:03,400 --> 00:01:09,650
+What if the update is old? Watch the risk card when I select stale report.
+
+10
+00:01:09,700 --> 00:01:18,500
+It switches to uncertain. I can still see the timetable, but I'll need to
+check the station display before relying on it.
+
+11
+00:01:18,550 --> 00:01:28,300
+Back in dense fog, let's compare my options. FogRoute ranks safer
+connections first, then looks at when I reach Lucknow.
+
+12
+00:01:28,350 --> 00:01:37,350
+The Lucknow Intercity leaves at seven oh five. I arrive twenty-five
+minutes later, but I get a twenty-six minute cushion.
+
+13
+00:01:37,400 --> 00:01:42,800
+One click, and that's my new connection. The risk drops to low.
+
+14
+00:01:42,850 --> 00:01:51,150
+To keep an eye on the journey, I can set a warning threshold. Here's a
+test subscription on our live site.
+
+15
+00:01:51,200 --> 00:02:00,050
+We simulate delivery for this demo. The monitor remembers the last
+warning, so the same delay doesn't keep triggering alerts.
+
+16
+00:02:00,100 --> 00:02:07,450
+Here's the app running on AWS in Mumbai. API Gateway routes requests to
+Lambda.
+
+17
+00:02:07,500 --> 00:02:16,750
+We sent the same trip to the deployed API. It returned high risk, minus
+four minutes, and train F404.
+
+18
+00:02:16,800 --> 00:02:26,400
+DynamoDB stores the subscription. EventBridge runs our monitor every five
+minutes. We also tested unsubscribing.
+
+19
+00:02:26,450 --> 00:02:35,850
+That's FogRoute. Before I reach Kanpur, I know why my connection is at
+risk, and which train to check next.

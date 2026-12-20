@@ -6,6 +6,8 @@ A responsive **winter rail connection assistant** for two-leg journeys. Test how
 
 ## Winter Hacks deployment in Mumbai
 
+[Watch the 2:36 demo](https://github.com/Kavyansh2006/Winter_AWS_project/raw/refs/heads/release/aws-mumbai/docs/demo/FogRoute.mp4) · [English captions](docs/demo/FogRoute.srt)
+
 [Open FogRoute](https://2yfd2smob5.execute-api.ap-south-1.amazonaws.com/) · [Check the API](https://2yfd2smob5.execute-api.ap-south-1.amazonaws.com/api/v1/health) · [Read the project writeup](WINTER-HACKS.md)
 
 This release uses a single API Gateway origin for the UI and API. It has no Amplify dependency. Select Dense fog to see a missed transfer and F404, then Stale report to see how missing updates affect advice. Railway data and delivery are simulated. Use sample addresses only.
